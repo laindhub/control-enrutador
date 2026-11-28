@@ -11,7 +11,8 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.QA
 const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
 let embedded=false,postCount=0,total=600,policies=new Map([['2026-10',{unlock:650,baseRate:1350,elite:780,eliteRate:1500}]]);
 const plans=new Map(),entries=[];
-let delayedLeads=false,releaseLeads;
+let delayedLeads=false,releaseLeads,failSnapshot=false,holdSnapshot=false,releaseSnapshot;
+const snapshots=[];
 function current(month){const key=[...policies.keys()].filter(k=>k<=month).sort().at(-1);return {key,policy:normalizeLeadPolicy(policies.get(key))};}
 const render=()=>ejs.render(template,{user:{username:'Prueba',role:'presenter_admin'},csrfToken:'test',embedded,assetUrl:p=>'/assets/'+p})
  .replace(/<script[^>]+src="([^"]+)"[^>]*><\/script>/g,(tag,url)=>url.endsWith('/presenter-policy.js')||(embedded&&url.endsWith('/presenter-leads.js'))?tag:'');
@@ -44,6 +45,13 @@ await page.route('**/*',async route=>{
  }
  if(url.pathname.endsWith('/lead-entries/1')&&request.method()==='DELETE'){
   entries.length=0;
+  return route.fulfill({json:{ok:true}});
+ }
+ if(url.pathname.endsWith('/lead-snapshot')){
+  const body=request.postDataJSON();
+  if(failSnapshot){failSnapshot=false;return route.fulfill({status:503,json:{error:'Temporary failure'}});}
+  if(holdSnapshot){holdSnapshot=false;await new Promise(resolve=>{releaseSnapshot=resolve;});}
+  total=body.quantity;snapshots.push(total);
   return route.fulfill({json:{ok:true}});
  }
  if(url.pathname.endsWith('/lead-state')){
@@ -151,6 +159,22 @@ try{
  await page.locator('[data-lead-entry-delete="1"]').click();
  await page.locator('#lead-delete-confirm').click();
  await page.waitForFunction(()=>document.querySelector('#lead-progress').textContent.includes('600 / 780'));
+ async function reading(quantity){
+  await page.evaluate(quantity=>window.dispatchEvent(new MessageEvent('message',{
+   origin:'https://liniers.xn--somosmasdueos-skb.com',source:window.parent,
+   data:{type:'md-lead-source',month:'2026-11',quantity,sourceLabel:'Prueba'}
+  })),quantity);
+ }
+ await reading(524);
+ await page.waitForFunction(()=>document.querySelector('#lead-metrics .metric strong').textContent==='524');
+ failSnapshot=true;await reading(525);
+ await page.waitForFunction(()=>document.querySelector('#lead-metrics .metric strong').textContent==='525');
+ holdSnapshot=true;await reading(526);
+ for(let i=0;i<100&&!releaseSnapshot;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.ok(releaseSnapshot,'snapshot POST is pending');
+ await reading(527);releaseSnapshot();
+ await page.waitForFunction(()=>document.querySelector('#lead-metrics .metric strong').textContent==='527');
+ assert.deepEqual(snapshots,[524,525,526,527],'failed save retries and newer reading is saved after the pending request');
  assert.deepEqual(errors,[]);
  console.log('PASS: web Gestión, six persisted fields, validation, 320/393/1280 layouts, original web logo, generated earnings by tier, unlock/elite potential and embedded refresh.');
 }finally{await browser.close();}

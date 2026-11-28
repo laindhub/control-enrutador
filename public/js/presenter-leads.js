@@ -1,7 +1,7 @@
 (() => {
  const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const ars=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(v);
- const salon='https://liniers.xn--somosmasdueos-skb.com';let state,source,sourceSaved='',savingSource=false,loading=false,retry,deleteId;
+ const salon='https://liniers.xn--somosmasdueos-skb.com';let state,source,sourceSaved='',savingSource=false,loading=false,retry,sourceRetry,deleteId;
  async function api(path,body,method='GET'){
   const response=await fetch('/api/presenters'+path,{method,credentials:'same-origin',signal:AbortSignal.timeout(25000),headers:{'Content-Type':'application/json','x-csrf-token':$('meta[name="csrf-token"]').content},...(body?{body:JSON.stringify(body)}:{})});
   const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo completar la operación.');return result;
@@ -96,13 +96,24 @@
   // Own session and salon account must represent the same person; never silently cross accounts.
   const normalize=v=>String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   if(normalize(source.sourceLabel).split(/\s+/)[0]!==normalize(state.user.username).split(/\s+/)[0]){message(`No se guardó la lectura: el salón corresponde a ${source.sourceLabel} y tu cuenta a ${state.user.username}. Conectá tu propia cuenta de comisiones.`,true);return;}
-  const key=JSON.stringify(source);if(sourceSaved===key)return;savingSource=true;
-  try{await api('/lead-snapshot',source,'POST');sourceSaved=key;}
-  catch(error){message('No se pudo guardar el total del salón: '+error.message,true);return;}
-  finally{savingSource=false;}
-  // Reload only if this is the month being viewed. Avoid a mutation/postMessage loop.
-  if(source.month===monthInput.value)await load();
+  const pendingSource=source;
+  const key=JSON.stringify(pendingSource);
+  if(sourceSaved===key)return;
+  clearTimeout(sourceRetry);
+  savingSource=true;
+  try{
+   await api('/lead-snapshot',pendingSource,'POST');
+   sourceSaved=key;
+  }catch(error){
+   message('No se pudo guardar el total del salón: '+error.message,true);
+   sourceRetry=setTimeout(saveSource,5000);
+   return;
+  }finally{savingSource=false;}
+  // A fresher reading may have arrived while the previous POST was pending.
+  if(source&&JSON.stringify(source)!==key){await saveSource();return;}
+  if(pendingSource.month===monthInput.value)await load();
  }
+
  monthInput.onchange=()=>{syncPlanButton();$('#lead-plan-notice').hidden=true;load();};
  planForm.elements.namedItem('goal').addEventListener('input',()=>{planDirty=true;renderGoalProjection();});
  calendarToggle.onchange=()=>{planDirty=true;updateCalendar();};

@@ -47,7 +47,7 @@
   function sendSource(frame) {
     if (!frame || !activityMain) return;
     const originalText = [...activityMain.children].filter(el => !['md-activity-tabs','md-sales-integration'].includes(el.id)).map(el => el.innerText || el.textContent || '').join(' ');
-    const count = originalText.match(/Derivaciones\s+([\d.]+)/i);
+    const count = originalText.match(/\bDerivaci(?:ones|[oó]n)\s+(\d{1,3}(?:[.\u00a0\u202f ]\d{3})+|\d+)(?![\d.]|\s*%)/i);
     const months = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
     const month = originalText.match(/mi mes\s*[·•-]?\s*([a-z]+)\s*(?:de\s*)?(\d{4})/i);
     const monthIndex = months.indexOf(month?.[1]?.toLowerCase());
@@ -55,7 +55,7 @@
     const labels = header ? [...header.querySelectorAll('span,p,div,button')].map(el=>el.textContent.trim()).filter(text=>/·\s*Liniers/.test(text)).sort((a,b)=>a.length-b.length) : [];
     const sourceLabel = labels[0]?.split('·')[0].trim().replace(/^[A-Z]{2}\s+(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])/, '');
     if (!count || !month || monthIndex < 0 || !sourceLabel) return;
-    const data = {type:'md-lead-source', month:month[2]+'-'+String(monthIndex+1).padStart(2,'0'),quantity:Number(count[1].replace(/\./g,'')),sourceLabel};
+    const data = {type:'md-lead-source', month:month[2]+'-'+String(monthIndex+1).padStart(2,'0'),quantity:Number(count[1].replace(/\D/g,'')),sourceLabel};
     const key=JSON.stringify(data);
     if(frame.dataset.sourceSent===key)return;
     frame.dataset.sourceSent=key;

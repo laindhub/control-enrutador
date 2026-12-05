@@ -30,10 +30,11 @@ const monthDays=m=>{let a=[];for(let d=m+'-01';d.slice(0,7)===m;d=add(d,1))a.pus
 const monthWeeks=m=>[...new Set(monthDays(m).map(monday))];
 const fmt=(s,opt)=>new Intl.DateTimeFormat('es-AR',{...opt,timeZone:'UTC'}).format(date(s));
 const monthName=m=>fmt(m+'-01',{month:'long',year:'numeric'});
-let data={};let week=monday(now);let month=now.slice(0,7);const lockedWeeks=new Set();
+let data={};let week=monday(now);let month=now.slice(0,7);const lockedWeeks=new Set();let requests=[];
 try{const raw=JSON.parse(localStorage.getItem(storageKey)||'{}');if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const n of names){data[n]={};for(const [d,v] of Object.entries(raw[n]||{}))if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&values.includes(v)&&v)data[n][d]=v}}catch{}
 for(const n of names)data[n]??={};
 try{const raw=JSON.parse(localStorage.getItem(storageKey)||'{}');if(Array.isArray(raw._lockedWeeks))for(const w of raw._lockedWeeks)if(typeof w==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(w)&&Number.isFinite(date(w).getTime())&&iso(date(w))===w&&monday(w)===w)lockedWeeks.add(w)}catch{}
+try{const raw=JSON.parse(localStorage.getItem(storageKey)||'{}');if(Array.isArray(raw._requests))requests=raw._requests.filter(r=>r&&names.includes(r.person)&&typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&Number.isFinite(date(r.date).getTime())&&iso(date(r.date))===r.date&&['F','10-19','11-20','W'].includes(r.shift)&&!isHistorical(monday(r.date)))}catch{}
 const isLocked=w=>isHistorical(w)||lockedWeeks.has(w);
 const get=(n,d)=>isHistorical(monday(d))?(historicalRows[historicalAliases[n]||n]?.[weekDays(historicalWeek).indexOf(d)]||''):(data[n]?.[d]||'');
 const set=(n,d,v)=>{if(isHistorical(monday(d)))return;if(v)data[n][d]=v;else delete data[n][d]};
@@ -42,7 +43,7 @@ const saturdayOff=w=>names.filter(n=>get(n,add(w,5))==='F');
 const offCount=(n,w)=>weekDays(w).filter(d=>get(n,d)==='F').length;
 const offDay=d=>names.filter(n=>get(n,d)==='F').length;
 const sundayCount=(n,m)=>monthDays(m).filter(d=>date(d).getUTCDay()===0&&get(n,d)==='F').length;
-function save(){try{localStorage.setItem(storageKey,JSON.stringify({...data,_lockedWeeks:[...lockedWeeks]}));$('storage').textContent='Guardado en este navegador'}catch{$('storage').textContent='No se pudo guardar en este navegador'}}
+function save(){try{localStorage.setItem(storageKey,JSON.stringify({...data,_lockedWeeks:[...lockedWeeks],_requests:requests}));$('storage').textContent='Guardado en este navegador'}catch{$('storage').textContent='No se pudo guardar en este navegador'}}
 function status(s,w=false){$('status').textContent=s;$('status').classList.toggle('warn',w)}
 function el(tag,txt,cl){const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;if(cl)x.className=cl;return x}
 const compactLabels={'':'—','10-19':'10–19','10-20':'10–20','11-20':'11–20','F':'F'};
@@ -52,7 +53,7 @@ function changeShift(n,d,v){
  if(isLocked(monday(d))){status('Desbloqueá la semana antes de editarla.',true);return false}
  if(v==='F'&&isSaturday(d)){status('Los sábados todos deben trabajar. Elegí un turno de 10–19 o 11–20.',true);return false}
  if(v==='F'&&get(n,d)!=='F'&&offCount(n,monday(d))>=2){status(n+' ya tiene sus 2 francos semanales.',true);return false}
- set(n,d,v);save();render();status(offDay(d)>2?'Atención: más de 2 francos el '+fmt(d,{weekday:'long',day:'numeric'})+'.':'Horario actualizado.',offDay(d)>2);return true;
+ set(n,d,v);requests=requests.filter(r=>r.person!==n||r.date!==d||r.shift===v||(r.shift==='W'&&['10-19','11-20'].includes(v)));save();render();status(offDay(d)>2?'Atención: más de 2 francos el '+fmt(d,{weekday:'long',day:'numeric'})+'.':'Horario actualizado.',offDay(d)>2);return true;
 }
 function openEditor(n,d,trigger){
  if(isLocked(monday(d)))return;
@@ -85,6 +86,7 @@ function renderMobile(ds){
 }
 function render(){
  $('month').value=month;
+ renderRequestSummary();
  const locked=isLocked(week),totalLocked=monthWeeks(month).filter(isLocked).length;
  const lock=$('lockWeek');if(lock){lock.textContent=isHistorical(week)?'Bloqueo permanente':locked?'Desbloquear semana':'Bloquear semana';lock.disabled=isHistorical(week);lock.setAttribute('aria-pressed',String(locked));lock.classList.toggle('locked',locked)}
  const info=$('lockStatus');if(info){info.textContent=isHistorical(week)?'Grilla histórica oficial · no se puede editar, desbloquear ni borrar.':locked?'Semana bloqueada · protegida de cambios y borrados.':'Semana editable · podés bloquearla cuando esté completa.';info.classList.toggle('locked',locked)}
@@ -129,6 +131,7 @@ function clearPeriod(scope){
  if(!count){$('clearDialog')?.close();status('No hay horarios editables para borrar en '+label+'.'+(protectedCount?' Se conservaron las semanas bloqueadas.':''));return}
  if(!confirm('¿Borrar '+count+' asignaciones de '+(isMonth?'las semanas editables de ':'la semana del ')+label+'? '+(protectedCount?'Se conservarán '+protectedCount+' semanas bloqueadas. ':'')+'Esta acción no se puede deshacer.'))return;
  for(const n of names)for(const d of dates)set(n,d,'');
+ requests=requests.filter(r=>!dates.includes(r.date));
  $('clearDialog')?.close();save();render();status((isMonth?'Mes actualizado.':'Semana sin horarios.')+' '+(protectedCount?'Semanas bloqueadas conservadas: '+protectedCount+'. ':'')+'Se conservaron las demás fechas.');
 }
 $('clear').addEventListener('click',()=>{
@@ -143,7 +146,7 @@ $('clearWeek')?.addEventListener('click',()=>clearPeriod('week'));
 $('clearMonth')?.addEventListener('click',()=>clearPeriod('month'));
 $('clearClose')?.addEventListener('click',()=>$('clearDialog').close());
 $('clearCancel')?.addEventListener('click',()=>$('clearDialog').close());
-function suggest(){
+function suggest(extra=[]){
  const allWeeks=monthWeeks(month),weeks=allWeeks.filter(w=>!isLocked(w)),protectedCount=allWeeks.length-weeks.length,sundays=monthDays(month).filter(d=>date(d).getUTCDay()===0&&!isLocked(monday(d)));
  if(!weeks.length){status('Todas las semanas del mes están bloqueadas. No se modificó nada.');return}
  if(allWeeks.filter(w=>isLocked(w)&&!isHistorical(w)).some(w=>saturdayOff(w).length)){status('Hay francos en sábado en una semana bloqueada. Desbloqueala y corregila antes de generar el mes.',true);return}
@@ -151,8 +154,25 @@ function suggest(){
  // Weekly constraints span calendar months. Replan complete unlocked weeks,
  // including their spillover dates, never any part of a protected week.
  const editableDates=weeks.flatMap(weekDays);
- const snapshot=JSON.stringify(data);
+ const snapshot=JSON.stringify(data),previous=JSON.parse(snapshot);
+ const combined=new Map(requests.map(r=>[r.person+'|'+r.date,r]));
+ const matches=(r)=>r.shift==='W'?['10-19','11-20','10-20'].includes(get(r.person,r.date)):get(r.person,r.date)===r.shift;
+ for(const r of extra){
+  if(!names.includes(r.person)||!allWeeks.includes(monday(r.date))||!['F','10-19','11-20','W'].includes(r.shift)){status('Solicitud fuera del período o turno inválido.',true);return false}
+  if(isLocked(monday(r.date))){if(!matches(r)){status(r.person+' · '+fmt(r.date,{day:'numeric',month:'short'})+': la semana está bloqueada. No se cambió ningún horario.',true);return false}continue}
+  if(r.shift==='F'&&isSaturday(r.date)){status(r.person+' no puede tener franco el sábado. No se cambió ningún horario.',true);return false}
+  combined.set(r.person+'|'+r.date,r)
+ }
+ const active=[...combined.values()].filter(r=>editableDates.includes(r.date));
  for(const n of names)for(const d of editableDates)set(n,d,'');
+ for(const r of active)set(r.person,r.date,r.shift);
+ function abort(message){data=JSON.parse(snapshot);status(message+' No se cambió ningún horario.',true);return false}
+ for(const w of weeks){
+  if(saturdayOff(w).length)return abort('No se permiten francos los sábados.');
+  const tooMany=names.find(n=>offCount(n,w)>2);if(tooMany)return abort(tooMany+' tendría más de 2 francos en la semana del '+fmt(w,{day:'numeric',month:'short'})+'.');
+  const overloaded=weekDays(w).find(d=>offDay(d)>2);if(overloaded)return abort('Hay más de dos francos solicitados para el '+fmt(overloaded,{weekday:'long',day:'numeric',month:'short'})+'.');
+ }
+
  const missing=names.filter(n=>!sundayCount(n,month));
  let best=null,bestScore=-1;
  function fillWeek(w){
@@ -162,7 +182,7 @@ function suggest(){
   const N=14,S=12,T=13,g=Array.from({length:N},()=>[]);
   function edge(u,v,c){const f={to:v,cap:c,rev:g[v].length},r={to:u,cap:0,rev:g[u].length};g[u].push(f);g[v].push(r);return f}
   const refs=[];
-  names.forEach((n,i)=>{edge(S,i,needs[i]);const order=ds.map((d,j)=>({d,j})).sort((a,b)=>offDay(a.d)-offDay(b.d)||((a.j+i)%7)-((b.j+i)%7));
+  names.forEach((n,i)=>{edge(S,i,needs[i]);const order=ds.map((d,j)=>({d,j})).sort((a,b)=>offDay(a.d)-offDay(b.d)||Number(previous[n]?.[b.d]==='F')-Number(previous[n]?.[a.d]==='F')||((a.j+i)%7)-((b.j+i)%7));
    for(const {d,j} of order)if(!isSaturday(d)&&!get(n,d)){refs.push({n,d,e:edge(i,5+j,1)})}
   });
   ds.forEach((d,j)=>edge(5+j,T,isSaturday(d)?0:Math.max(0,2-offDay(d))));
@@ -188,17 +208,47 @@ function suggest(){
   dfs(i+1)
  }
  dfs(0);
- if(!best){data=JSON.parse(snapshot);status('No se pudo construir una propuesta válida. Se conservaron todos los horarios anteriores.',true);return}
+ if(!best)return abort('Las solicitudes no permiten repartir exactamente 2 francos por persona y mantener la cobertura. Quitá o modificá algún pedido.');
  data=JSON.parse(best);
  for(const w of weeks){const ds=weekDays(w);
   for(const d of ds){let early=names.filter(n=>get(n,d)==='10-19').length,late=names.filter(n=>get(n,d)==='11-20').length;
-   const order=names.filter(n=>!get(n,d)).sort((a,b)=>{const balance=n=>monthDays(month).reduce((sum,x)=>sum+(get(n,x)==='10-19'?1:get(n,x)==='11-20'?-1:0),0);return balance(a)-balance(b)});
-   for(const n of order){const v=early<=late?'10-19':'11-20';set(n,d,v);if(v==='10-19')early++;else late++}
+   const order=names.filter(n=>!get(n,d)||get(n,d)==='W').sort((a,b)=>{const balance=n=>monthDays(month).reduce((sum,x)=>sum+(get(n,x)==='10-19'?1:get(n,x)==='11-20'?-1:0),0);return balance(a)-balance(b)});
+   for(const n of order){const old=previous[n]?.[d];const v=early===late&&['10-19','11-20'].includes(old)?old:early<=late?'10-19':'11-20';set(n,d,v);if(v==='10-19')early++;else late++}
   }
  }
- save();render();const pending=names.filter(n=>!sundayCount(n,month)),prefix=protectedCount?protectedCount+' semanas bloqueadas conservadas. ':'';status(prefix+(pending.length?'Todos tienen 2 francos semanales. Sin domingo libre para '+pending.join(', ')+'.':'Propuesta generada: 2 francos semanales y al menos 1 domingo libre mensual para todos.'),pending.length>0)
+ requests=[...combined.values()];save();render();const pending=names.filter(n=>!sundayCount(n,month)),prefix=protectedCount?protectedCount+' semanas bloqueadas conservadas. ':'';status(prefix+(pending.length?'Todos tienen 2 francos semanales. Sin domingo libre para '+pending.join(', ')+'.':'Propuesta generada: 2 francos semanales y al menos 1 domingo libre mensual para todos.'),pending.length>0);return true
 }
-$('suggest').addEventListener('click',suggest);
+$('suggest').addEventListener('click',()=>suggest());
+const requestLabel=r=>r.person+' · '+fmt(r.date,{weekday:'short',day:'numeric',month:'short'})+' · '+(r.shift==='W'?'Trabaja':labels[r.shift]);
+function renderRequestSummary(){
+ const root=$('requestList');if(!root)return;
+ const dates=monthWeeks(month).flatMap(weekDays),active=requests.filter(r=>dates.includes(r.date)&&!isLocked(monday(r.date)));
+ root.replaceChildren(...active.map(r=>{
+  const row=el('div',undefined,'request-chip');row.append(el('span',requestLabel(r)));const b=el('button','×','request-remove');b.type='button';b.setAttribute('aria-label','Quitar solicitud '+requestLabel(r));b.addEventListener('click',()=>{requests=requests.filter(x=>x.person!==r.person||x.date!==r.date);save();renderRequestSummary();chatMessage('Solicitud quitada. El horario actual se conserva; podés volver a sugerir el mes.','bot')});row.append(b);return row
+ }));
+ const title=$('requestCount');if(title)title.textContent=active.length?'Solicitudes activas · '+active.length:'Sin solicitudes activas para semanas editables';
+ const context=$('chatContext');if(context)context.textContent='Semana '+fmt(week,{day:'numeric',month:'short'})+' – '+fmt(add(week,6),{day:'numeric',month:'short'})+' · '+monthName(month);
+}
+function chatMessage(message,who){
+ const log=$('chatLog');if(!log)return;
+ const bubble=el('div',message,'chat-message '+who);log.append(bubble);while(log.children.length>24)log.firstElementChild.remove();log.scrollTop=log.scrollHeight;return bubble
+}
+let chatBusy=false;
+$('chatForm')?.addEventListener('submit',async e=>{
+ e.preventDefault();if(chatBusy)return;
+ const input=$('chatInput'),button=$('chatSend'),message=input.value.trim();if(!message)return;
+ const selectedWeek=week,selectedMonth=month;chatBusy=true;button.disabled=true;input.disabled=true;chatMessage(message,'user');input.value='';const pending=chatMessage('Interpretando solicitud…','bot');
+ try{
+  const response=await fetch('/horarios/solicitudes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,week:selectedWeek,month:selectedMonth}),signal:AbortSignal.timeout(35000)});
+  const result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo procesar el pedido.');
+  if(result.question){pending.textContent=result.question;return}
+  if(week!==selectedWeek||month!==selectedMonth){pending.textContent='Cambiaste de semana o mes durante el pedido. Volvé a enviarlo en el período correcto.';input.value=message;return}
+  if(!Array.isArray(result.requests)||!result.requests.length)throw Error('No se encontraron solicitudes válidas.');
+  const applied=suggest(result.requests);
+  pending.textContent=applied?'Aplicado: '+result.requests.map(requestLabel).join('; ')+'. '+$('status').textContent:$('status').textContent;
+ }catch(error){pending.textContent=error.message||'No se pudo conectar con el asistente.';input.value=message}
+ finally{chatBusy=false;button.disabled=false;input.disabled=false}
+});
 function exportPng(){
  if(!completeWeek(week)){status('No se puede exportar: todos deben tener exactamente 2 francos, los 7 días asignados y trabajar el sábado.',true);$('ruleStatus').scrollIntoView({block:'center',behavior:'smooth'});return}
  const historical=isHistorical(week),people=roster(week),extra=(people.length-5)*78;const c=document.createElement('canvas');c.width=1600;c.height=820+extra;const ctx=c.getContext('2d');

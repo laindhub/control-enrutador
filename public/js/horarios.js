@@ -1,10 +1,24 @@
 'use strict';
 (() => {
 const names=['Nahuel','Nicolas','Thomas','Keren','Renzo'];
+// Official historical schedule, immutable and independent of localStorage.
+const historicalWeek='2026-11-30';
+const historicalRows=Object.freeze({
+ 'Keren Botini':Object.freeze(['10-19','F','F','10-19','11-20','10-19','11-20']),
+ 'Milena Lezcano':Object.freeze(['10-19','10-19','10-19','F','11-20','10-19','10-19']),
+ 'Nahuel Lind':Object.freeze(['F','11-20','11-20','11-20','10-19','10-19','F']),
+ 'Nicolás Espinosa':Object.freeze(['10-19','10-20','F','11-20','F','10-19','11-20']),
+ 'Nicole Iaquinta':Object.freeze(['F','F','11-20','10-19','10-19','11-20','10-19']),
+ 'Thomas Núñez':Object.freeze(['11-20','10-19','10-19','10-19','F','11-20','F']),
+ 'Renzo':Object.freeze(['','','','','','',''])
+});
+const historicalAliases=Object.freeze({Nahuel:'Nahuel Lind',Nicolas:'Nicolás Espinosa',Thomas:'Thomas Núñez',Keren:'Keren Botini',Renzo:'Renzo'});
+const isHistorical=w=>w===historicalWeek;
+const roster=w=>isHistorical(w)?Object.keys(historicalRows):names;
 const days=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
 const values=['','10-19','11-20','F'];
-const labels={'':'—','10-19':'10–19','11-20':'11–20','F':'Franco'};
-const classes={'':'empty','10-19':'early','11-20':'late','F':'off'};
+const labels={'':'—','10-19':'10–19','10-20':'10–20','11-20':'11–20','F':'Franco'};
+const classes={'':'empty','10-19':'early','10-20':'early','11-20':'late','F':'off'};
 const storageKey='md-horarios-v1';
 const $=id=>document.getElementById(id);
 const date=s=>new Date(s+'T12:00:00Z');
@@ -22,18 +36,18 @@ let data={};let week=monday(now);let month=now.slice(0,7);const lockedWeeks=new 
 try{const raw=JSON.parse(localStorage.getItem(storageKey)||'{}');if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const n of names){data[n]={};for(const [d,v] of Object.entries(raw[n]||{}))if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&values.includes(v)&&v)data[n][d]=v}}catch{}
 for(const n of names)data[n]??={};
 try{const raw=JSON.parse(localStorage.getItem(storageKey)||'{}');if(Array.isArray(raw._lockedWeeks))for(const w of raw._lockedWeeks)if(typeof w==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(w)&&Number.isFinite(date(w).getTime())&&iso(date(w))===w&&monday(w)===w)lockedWeeks.add(w)}catch{}
-const isLocked=w=>lockedWeeks.has(w);
-const get=(n,d)=>data[n][d]||'';
-const set=(n,d,v)=>{if(v)data[n][d]=v;else delete data[n][d]};
+const isLocked=w=>isHistorical(w)||lockedWeeks.has(w);
+const get=(n,d)=>isHistorical(monday(d))?(historicalRows[historicalAliases[n]||n]?.[weekDays(historicalWeek).indexOf(d)]||''):(data[n]?.[d]||'');
+const set=(n,d,v)=>{if(isHistorical(monday(d)))return;if(v)data[n][d]=v;else delete data[n][d]};
 const offCount=(n,w)=>weekDays(w).filter(d=>get(n,d)==='F').length;
 const offDay=d=>names.filter(n=>get(n,d)==='F').length;
 const sundayCount=(n,m)=>monthDays(m).filter(d=>date(d).getUTCDay()===0&&get(n,d)==='F').length;
 function save(){try{localStorage.setItem(storageKey,JSON.stringify({...data,_lockedWeeks:[...lockedWeeks]}));$('storage').textContent='Guardado en este navegador'}catch{$('storage').textContent='No se pudo guardar en este navegador'}}
 function status(s,w=false){$('status').textContent=s;$('status').classList.toggle('warn',w)}
 function el(tag,txt,cl){const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;if(cl)x.className=cl;return x}
-const compactLabels={'':'—','10-19':'10–19','11-20':'11–20','F':'F'};
+const compactLabels={'':'—','10-19':'10–19','10-20':'10–20','11-20':'11–20','F':'F'};
 let editorTrigger=null;
-function completeWeek(w){return names.every(n=>offCount(n,w)===2&&weekDays(w).every(d=>get(n,d)))}
+function completeWeek(w){return isHistorical(w)||names.every(n=>offCount(n,w)===2&&weekDays(w).every(d=>get(n,d)))}
 function changeShift(n,d,v){
  if(isLocked(monday(d))){status('Desbloqueá la semana antes de editarla.',true);return false}
  if(v==='F'&&get(n,d)!=='F'&&offCount(n,monday(d))>=2){status(n+' ya tiene sus 2 francos semanales.',true);return false}
@@ -54,41 +68,42 @@ $('editorClose').addEventListener('click',()=>{$('dayEditor').close();if(editorT
 $('dayEditor').addEventListener('click',e=>{if(e.target===$('dayEditor')&&e.clientY<$('dayEditor').getBoundingClientRect().top)$('dayEditor').close()});
 function renderMobile(ds){
  const root=$('mobileSchedule');root.replaceChildren();
- for(const n of names){const card=el('div',undefined,'mobile-person'),head=el('div',undefined,'mobile-person-head'),count=offCount(n,week);
- head.append(el('strong',n),el('span',count+' / 2 francos','mobile-count'+(count===2?' done':'')));card.append(head);
+ for(const n of roster(week)){const card=el('div',undefined,'mobile-person'),head=el('div',undefined,'mobile-person-head'),count=offCount(n,week);
+ head.append(el('strong',n),el('span',isHistorical(week)?(n==='Renzo'?'Ingreso 7 dic':count+' francos'):count+' / 2 francos','mobile-count'+(count===2||isHistorical(week)?' done':'')));card.append(head);
  const grid=el('div',undefined,'mobile-days');
  ds.forEach((d,i)=>{const cell=el('div',undefined,'mobile-day'+(i===6?' sunday':'')),day=el('span',days[i],'mobile-day-label');day.append(el('strong',fmt(d,{day:'numeric'})));const v=get(n,d),b=el('button',compactLabels[v],'mobile-shift '+classes[v]);b.type='button';b.disabled=isLocked(week);b.dataset.cell=n+'-'+d;b.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'})+' · '+(v?labels[v]:'Sin asignar'));b.addEventListener('click',()=>openEditor(n,d,b));cell.append(day,b);grid.append(cell)});
  card.append(grid);root.append(card)}
  const coverage=el('div',undefined,'mobile-coverage'),grid=el('div',undefined,'mobile-days');coverage.append(el('strong','Cobertura diaria · personas asignadas'));
- ds.forEach((d,i)=>{const assigned=names.filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(names.every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/5'));grid.append(cell)});coverage.append(grid);root.append(coverage);
+ ds.forEach((d,i)=>{const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(names.every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/'+(isHistorical(week)?6:5)));grid.append(cell)});coverage.append(grid);root.append(coverage);
  const missing=names.filter(n=>offCount(n,week)!==2),empty=names.reduce((a,n)=>a+ds.filter(d=>!get(n,d)).length,0),rule=$('ruleStatus');
  rule.className='rule-status '+(missing.length||empty?'invalid':'valid');
+ if(isHistorical(week)){rule.className='rule-status';rule.textContent='Grilla histórica oficial · excepción a las reglas actuales. Renzo ingresa el 7 de diciembre.';return}
  rule.textContent=missing.length?'Francos pendientes: '+missing.map(n=>n+' ('+offCount(n,week)+'/2)').join(', ')+'.':empty?'Los 5 tienen 2 francos. Faltan '+empty+' turnos por asignar.':'Semana completa · 2 francos para cada integrante.';
 }
 function render(){
  $('month').value=month;
  const locked=isLocked(week),totalLocked=monthWeeks(month).filter(isLocked).length;
- const lock=$('lockWeek');if(lock){lock.textContent=locked?'Desbloquear semana':'Bloquear semana';lock.setAttribute('aria-pressed',String(locked));lock.classList.toggle('locked',locked)}
- const info=$('lockStatus');if(info){info.textContent=locked?'Semana bloqueada · protegida de cambios y borrados.':'Semana editable · podés bloquearla cuando esté completa.';info.classList.toggle('locked',locked)}
+ const lock=$('lockWeek');if(lock){lock.textContent=isHistorical(week)?'Bloqueo permanente':locked?'Desbloquear semana':'Bloquear semana';lock.disabled=isHistorical(week);lock.setAttribute('aria-pressed',String(locked));lock.classList.toggle('locked',locked)}
+ const info=$('lockStatus');if(info){info.textContent=isHistorical(week)?'Grilla histórica oficial · no se puede editar, desbloquear ni borrar.':locked?'Semana bloqueada · protegida de cambios y borrados.':'Semana editable · podés bloquearla cuando esté completa.';info.classList.toggle('locked',locked)}
  const count=$('lockedCount');if(count)count.textContent=totalLocked+' de '+monthWeeks(month).length+' semanas bloqueadas en el mes';
  const chips=$('lockedWeeks');if(chips){chips.replaceChildren(...monthWeeks(month).map(w=>{const b=el('button',fmt(w,{day:'numeric',month:'short'})+' – '+fmt(add(w,6),{day:'numeric',month:'short'}),'week-chip'+(isLocked(w)?' locked':'')+(w===week?' active':''));b.type='button';b.setAttribute('aria-label',b.textContent+(isLocked(w)?', bloqueada':', editable'));b.setAttribute('aria-current',w===week?'date':'false');b.addEventListener('click',()=>{week=w;render();status('')});return b}))}
 
  $('weekTitle').textContent='Semana del '+fmt(week,{day:'numeric',month:'short'});
  $('weekRange').textContent=fmt(week,{day:'numeric',month:'long',year:'numeric'})+' – '+fmt(add(week,6),{day:'numeric',month:'long',year:'numeric'});
  $('monthLabel').textContent=monthName(month)+' · objetivo: 1 domingo libre por persona';
- const table=$('schedule');table.replaceChildren();const head=table.createTHead();const h=head.insertRow();h.append(el('th','Equipo'));
+ const table=$('schedule');table.classList.toggle('historical',isHistorical(week));table.replaceChildren();const head=table.createTHead();const h=head.insertRow();h.append(el('th','Equipo'));
  const ds=weekDays(week);
  ds.forEach((d,i)=>{const th=el('th',days[i],i===6?'sunday':'');th.append(el('strong',fmt(d,{day:'numeric'})));th.append(el('span',fmt(d,{month:'short'})));h.append(th)});
  h.append(el('th','Francos'));
  const body=table.createTBody();
- for(const n of names){const r=body.insertRow();r.append(el('td',n,'name'));
+ for(const n of roster(week)){const r=body.insertRow();r.append(el('td',n,'name'));
  for(const d of ds){const td=el('td');const sel=el('select',undefined,'shift '+classes[get(n,d)]);sel.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'}));
- for(const v of values){const o=el('option',v?labels[v]:'—');o.value=v;sel.append(o)}sel.value=get(n,d);sel.disabled=isLocked(week);
+ for(const v of (isHistorical(week)?['','10-19','10-20','11-20','F']:values)){const o=el('option',v?labels[v]:'—');o.value=v;sel.append(o)}sel.value=get(n,d);sel.disabled=isLocked(week);
  sel.addEventListener('change',()=>{if(!changeShift(n,d,sel.value))sel.value=get(n,d)});
  td.append(sel);r.append(td)}
- r.append(el('td',offCount(n,week)+' / 2','count '+(offCount(n,week)===2?'done':'pending')))}
+ r.append(el('td',isHistorical(week)?(n==='Renzo'?'—':String(offCount(n,week))):offCount(n,week)+' / 2','count '+(isHistorical(week)||offCount(n,week)===2?'done':'pending')))}
  const r=body.insertRow();r.className='daily';r.append(el('td','Cobertura'));
- for(const d of ds){const assigned=names.filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=names.every(n=>get(n,d));const td=el('td',assigned+' / 5',complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
+ for(const d of ds){const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=names.every(n=>get(n,d));const td=el('td',assigned+' / '+(isHistorical(week)?6:5),complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
  renderMobile(ds);
  $('summary').replaceChildren(...names.map(n=>{const x=el('div',undefined,'person');x.append(el('b',n));const count=sundayCount(n,month);x.append(el('span',count?count+' domingo'+(count===1?'':'s')+' libre'+(count===1?'':'s'):'Sin domingo libre',count?'yes':'no'));return x}));
 }
@@ -96,6 +111,7 @@ function navigate(w){week=w;month=add(w,3).slice(0,7);render();status('')}
 $('prev').addEventListener('click',()=>navigate(add(week,-7)));$('next').addEventListener('click',()=>navigate(add(week,7)));$('today').addEventListener('click',()=>{week=monday(now);month=now.slice(0,7);render();status('')});
 $('month').addEventListener('change',e=>{if(!/^\d{4}-\d{2}$/.test(e.target.value))return;month=e.target.value;week=monday(month+'-01');render();status('')});
 $('lockWeek')?.addEventListener('click',()=>{
+ if(isHistorical(week)){status('Esta grilla histórica está bloqueada permanentemente.');return}
  if(isLocked(week)){if(!confirm('¿Desbloquear esta semana? Podrá editarse, regenerarse o borrarse.'))return;lockedWeeks.delete(week);save();render();status('Semana desbloqueada.');return}
  if(!completeWeek(week)){status('Para bloquear la semana, completá los siete días y los 2 francos de cada integrante.',true);$('ruleStatus').scrollIntoView({block:'center',behavior:'smooth'});return}
  lockedWeeks.add(week);save();render();status('Semana bloqueada. Se conservará al sugerir o borrar el mes.');
@@ -181,16 +197,16 @@ function suggest(){
 $('suggest').addEventListener('click',suggest);
 function exportPng(){
  if(!completeWeek(week)){status('No se puede exportar: todos deben tener exactamente 2 francos y los 7 días asignados.',true);$('ruleStatus').scrollIntoView({block:'center',behavior:'smooth'});return}
- const c=document.createElement('canvas');c.width=1600;c.height=820;const ctx=c.getContext('2d');
+ const historical=isHistorical(week),people=roster(week),extra=(people.length-5)*78;const c=document.createElement('canvas');c.width=1600;c.height=820+extra;const ctx=c.getContext('2d');
  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
  const text=(s,x,y,size=22,color='#24242a',weight=500,align='left')=>{ctx.font=weight+' '+size+'px system-ui, sans-serif';ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(s,x,y)};
  const logo=$('logo');if(logo.complete&&logo.naturalWidth){const h=55,w=Math.min(210,h*logo.naturalWidth/logo.naturalHeight);ctx.drawImage(logo,55,38,w,w*logo.naturalHeight/logo.naturalWidth)}else text('Más Dueños',55,65,30,'#df233a',800);
  text('SUCURSAL LINIERS · USO INTERNO',1545,65,18,'#df233a',750,'right');text('Cronograma de horarios',55,135,46,'#24242a',800);text($('weekRange').textContent,55,185,24,'#686a75');
- const ds=weekDays(week),x0=235,cw=165,y0=274,rh=78;ctx.fillStyle='#df233a';ctx.fillRect(55,213,1490,4);
+ const ds=weekDays(week),x0=historical?325:235,cw=historical?150:165,y0=274,rh=78;ctx.fillStyle='#df233a';ctx.fillRect(55,213,1490,4);
  text('Equipo',55,249,21,'#686a75',700);ds.forEach((d,i)=>text(days[i]+' '+d.slice(8)+'/'+d.slice(5,7),x0+i*cw+cw/2,249,23,i===6?'#df233a':'#24242a',700,'center'));text('Francos',1470,249,20,'#686a75',700,'center');
- names.forEach((n,j)=>{const y=y0+j*rh;text(n,55,y+33,25,'#24242a',750);ds.forEach((d,i)=>{const v=get(n,d);ctx.fillStyle=({'':'#f5f5f6','F':'#fce8eb','10-19':'#f0f3f8','11-20':'#e8f3ef'})[v];ctx.fillRect(x0+i*cw+5,y,cw-10,65);text(labels[v],x0+i*cw+cw/2,y+33,25,({'':'#777982','F':'#b81c31','10-19':'#344761','11-20':'#245b46'})[v],750,'center')});text(offCount(n,week)+' / 2',1470,y+33,22,'#686a75',700,'center')});
- text('Cobertura',55,685,21,'#686a75',650);ds.forEach((d,i)=>text(names.filter(n=>get(n,d)&&get(n,d)!=='F').length+' / 5',x0+i*cw+cw/2,685,20,'#686a75',650,'center'));
- ctx.fillStyle='#e8e8ec';ctx.fillRect(55,724,1490,2);text('Más Dueños · Planificación interna',55,766,20,'#686a75');text('Semana '+week,1545,766,20,'#686a75',500,'right');
+ people.forEach((n,j)=>{const y=y0+j*rh;text(n,55,y+33,historical?21:25,'#24242a',750);ds.forEach((d,i)=>{const v=get(n,d);ctx.fillStyle=({'':'#f5f5f6','F':'#fce8eb','10-19':'#f0f3f8','10-20':'#f0f3f8','11-20':'#e8f3ef'})[v];ctx.fillRect(x0+i*cw+5,y,cw-10,65);text(labels[v],x0+i*cw+cw/2,y+33,25,({'':'#777982','F':'#b81c31','10-19':'#344761','10-20':'#344761','11-20':'#245b46'})[v],750,'center')});text(historical?(n==='Renzo'?'—':String(offCount(n,week))):offCount(n,week)+' / 2',1470,y+33,22,'#686a75',700,'center')});
+ text('Cobertura',55,685+extra,21,'#686a75',650);ds.forEach((d,i)=>text(people.filter(n=>get(n,d)&&get(n,d)!=='F').length+' / '+(historical?6:5),x0+i*cw+cw/2,685+extra,20,'#686a75',650,'center'));
+ ctx.fillStyle='#e8e8ec';ctx.fillRect(55,724+extra,1490,2);text(historical?'Grilla histórica oficial · Renzo ingresa el 7 dic':'Más Dueños · Planificación interna',55,766+extra,20,'#686a75');text('Semana '+week,1545,766+extra,20,'#686a75',500,'right');
  const a=document.createElement('a');a.download='Mas-Duenos-horarios-'+week+'.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove();status('PNG de la semana generado.')
 }
 $('export').addEventListener('click',exportPng);render();

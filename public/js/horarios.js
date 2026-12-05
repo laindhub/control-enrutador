@@ -5,10 +5,8 @@ const names=['Nahuel','Nicolas','Thomas','Keren','Renzo'];
 const historicalWeek='2026-11-30';
 const historicalRows=Object.freeze({
  'Keren Botini':Object.freeze(['10-19','F','F','10-19','11-20','10-19','11-20']),
- 'Milena Lezcano':Object.freeze(['10-19','10-19','10-19','F','11-20','10-19','10-19']),
  'Nahuel Lind':Object.freeze(['F','11-20','11-20','11-20','10-19','10-19','F']),
  'Nicolás Espinosa':Object.freeze(['10-19','10-20','F','11-20','F','10-19','11-20']),
- 'Nicole Iaquinta':Object.freeze(['F','F','11-20','10-19','10-19','11-20','10-19']),
  'Thomas Núñez':Object.freeze(['11-20','10-19','10-19','10-19','F','11-20','F']),
  'Renzo':Object.freeze(['','','','','','',''])
 });
@@ -74,7 +72,7 @@ function renderMobile(ds){
  ds.forEach((d,i)=>{const cell=el('div',undefined,'mobile-day'+(i===6?' sunday':'')),day=el('span',days[i],'mobile-day-label');day.append(el('strong',fmt(d,{day:'numeric'})));const v=get(n,d),b=el('button',compactLabels[v],'mobile-shift '+classes[v]);b.type='button';b.disabled=isLocked(week);b.dataset.cell=n+'-'+d;b.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'})+' · '+(v?labels[v]:'Sin asignar'));b.addEventListener('click',()=>openEditor(n,d,b));cell.append(day,b);grid.append(cell)});
  card.append(grid);root.append(card)}
  const coverage=el('div',undefined,'mobile-coverage'),grid=el('div',undefined,'mobile-days');coverage.append(el('strong','Cobertura diaria · personas asignadas'));
- ds.forEach((d,i)=>{const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(names.every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/'+(isHistorical(week)?6:5)));grid.append(cell)});coverage.append(grid);root.append(coverage);
+ ds.forEach((d,i)=>{const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(names.every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/'+(isHistorical(week)?roster(week).length-1:names.length)));grid.append(cell)});coverage.append(grid);root.append(coverage);
  const missing=names.filter(n=>offCount(n,week)!==2),empty=names.reduce((a,n)=>a+ds.filter(d=>!get(n,d)).length,0),rule=$('ruleStatus');
  rule.className='rule-status '+(missing.length||empty?'invalid':'valid');
  if(isHistorical(week)){rule.className='rule-status';rule.textContent='Grilla histórica oficial · excepción a las reglas actuales. Renzo ingresa el 7 de diciembre.';return}
@@ -103,7 +101,7 @@ function render(){
  td.append(sel);r.append(td)}
  r.append(el('td',isHistorical(week)?(n==='Renzo'?'—':String(offCount(n,week))):offCount(n,week)+' / 2','count '+(isHistorical(week)||offCount(n,week)===2?'done':'pending')))}
  const r=body.insertRow();r.className='daily';r.append(el('td','Cobertura'));
- for(const d of ds){const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=names.every(n=>get(n,d));const td=el('td',assigned+' / '+(isHistorical(week)?6:5),complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
+ for(const d of ds){const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=names.every(n=>get(n,d));const td=el('td',assigned+' / '+(isHistorical(week)?roster(week).length-1:names.length),complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
  renderMobile(ds);
  $('summary').replaceChildren(...names.map(n=>{const x=el('div',undefined,'person');x.append(el('b',n));const count=sundayCount(n,month);x.append(el('span',count?count+' domingo'+(count===1?'':'s')+' libre'+(count===1?'':'s'):'Sin domingo libre',count?'yes':'no'));return x}));
 }
@@ -205,7 +203,7 @@ function exportPng(){
  const ds=weekDays(week),x0=historical?325:235,cw=historical?150:165,y0=274,rh=78;ctx.fillStyle='#df233a';ctx.fillRect(55,213,1490,4);
  text('Equipo',55,249,21,'#686a75',700);ds.forEach((d,i)=>text(days[i]+' '+d.slice(8)+'/'+d.slice(5,7),x0+i*cw+cw/2,249,23,i===6?'#df233a':'#24242a',700,'center'));text('Francos',1470,249,20,'#686a75',700,'center');
  people.forEach((n,j)=>{const y=y0+j*rh;text(n,55,y+33,historical?21:25,'#24242a',750);ds.forEach((d,i)=>{const v=get(n,d);ctx.fillStyle=({'':'#f5f5f6','F':'#fce8eb','10-19':'#f0f3f8','10-20':'#f0f3f8','11-20':'#e8f3ef'})[v];ctx.fillRect(x0+i*cw+5,y,cw-10,65);text(labels[v],x0+i*cw+cw/2,y+33,25,({'':'#777982','F':'#b81c31','10-19':'#344761','10-20':'#344761','11-20':'#245b46'})[v],750,'center')});text(historical?(n==='Renzo'?'—':String(offCount(n,week))):offCount(n,week)+' / 2',1470,y+33,22,'#686a75',700,'center')});
- text('Cobertura',55,685+extra,21,'#686a75',650);ds.forEach((d,i)=>text(people.filter(n=>get(n,d)&&get(n,d)!=='F').length+' / '+(historical?6:5),x0+i*cw+cw/2,685+extra,20,'#686a75',650,'center'));
+ text('Cobertura',55,685+extra,21,'#686a75',650);ds.forEach((d,i)=>text(people.filter(n=>get(n,d)&&get(n,d)!=='F').length+' / '+(historical?people.length-1:people.length),x0+i*cw+cw/2,685+extra,20,'#686a75',650,'center'));
  ctx.fillStyle='#e8e8ec';ctx.fillRect(55,724+extra,1490,2);text(historical?'Grilla histórica oficial · Renzo ingresa el 7 dic':'Más Dueños · Planificación interna',55,766+extra,20,'#686a75');text('Semana '+week,1545,766+extra,20,'#686a75',500,'right');
  const a=document.createElement('a');a.download='Mas-Duenos-horarios-'+week+'.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove();status('PNG de la semana generado.')
 }

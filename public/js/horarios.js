@@ -151,13 +151,6 @@ function suggest(){
  // Weekly constraints span calendar months. Replan complete unlocked weeks,
  // including their spillover dates, never any part of a protected week.
  const editableDates=weeks.flatMap(weekDays);
- const spillover=editableDates.filter(d=>d.slice(0,7)!==month);
- const hasAssignments=names.some(n=>editableDates.some(d=>get(n,d)));
- if(hasAssignments||spillover.length){
-  const range=fmt(editableDates[0],{day:'numeric',month:'short',year:'numeric'})+' al '+fmt(editableDates.at(-1),{day:'numeric',month:'short',year:'numeric'});
-  const extra=spillover.length?' Incluye '+spillover.length+' días de meses contiguos para completar las semanas de lunes a domingo.':'';
-  if(!confirm('¿Generar las semanas editables de '+monthName(month)+' ('+range+')? Se reemplazarán sus horarios anteriores.'+extra+' Las semanas bloqueadas se conservarán intactas.'))return;
- }
  const snapshot=JSON.stringify(data);
  for(const n of names)for(const d of editableDates)set(n,d,'');
  const missing=names.filter(n=>!sundayCount(n,month));

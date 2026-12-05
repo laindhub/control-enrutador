@@ -148,9 +148,16 @@ function suggest(){
  if(!weeks.length){status('Todas las semanas del mes están bloqueadas. No se modificó nada.');return}
  if(allWeeks.filter(w=>isLocked(w)&&!isHistorical(w)).some(w=>saturdayOff(w).length)){status('Hay francos en sábado en una semana bloqueada. Desbloqueala y corregila antes de generar el mes.',true);return}
  if(allWeeks.filter(isLocked).some(w=>!completeWeek(w))){status('Hay una semana bloqueada incompleta. Desbloqueala y completala antes de generar el mes.',true);return}
- const editableDates=monthDays(month).filter(d=>!isLocked(monday(d)));
- if(names.some(n=>editableDates.some(d=>get(n,d)))&&!confirm('¿Regenerar las semanas editables de '+monthName(month)+'? Se reemplazarán los turnos de esas fechas y se conservarán las semanas bloqueadas.'))return;
- // Replan the selected month only; existing dates outside it and all locked weeks remain fixed.
+ // Weekly constraints span calendar months. Replan complete unlocked weeks,
+ // including their spillover dates, never any part of a protected week.
+ const editableDates=weeks.flatMap(weekDays);
+ const spillover=editableDates.filter(d=>d.slice(0,7)!==month);
+ const hasAssignments=names.some(n=>editableDates.some(d=>get(n,d)));
+ if(hasAssignments||spillover.length){
+  const range=fmt(editableDates[0],{day:'numeric',month:'short',year:'numeric'})+' al '+fmt(editableDates.at(-1),{day:'numeric',month:'short',year:'numeric'});
+  const extra=spillover.length?' Incluye '+spillover.length+' días de meses contiguos para completar las semanas de lunes a domingo.':'';
+  if(!confirm('¿Generar las semanas editables de '+monthName(month)+' ('+range+')? Se reemplazarán sus horarios anteriores.'+extra+' Las semanas bloqueadas se conservarán intactas.'))return;
+ }
  const snapshot=JSON.stringify(data);
  for(const n of names)for(const d of editableDates)set(n,d,'');
  const missing=names.filter(n=>!sundayCount(n,month));
@@ -188,7 +195,7 @@ function suggest(){
   dfs(i+1)
  }
  dfs(0);
- if(!best){data=JSON.parse(snapshot);status('No se pudieron completar los 2 francos sin francos el sábado, respetando las fechas fijas y la cobertura diaria. No se modificó ningún horario. Revisá las semanas limítrofes.',true);return}
+ if(!best){data=JSON.parse(snapshot);status('No se pudo construir una propuesta válida. Se conservaron todos los horarios anteriores.',true);return}
  data=JSON.parse(best);
  for(const w of weeks){const ds=weekDays(w);
   for(const d of ds){let early=names.filter(n=>get(n,d)==='10-19').length,late=names.filter(n=>get(n,d)==='11-20').length;

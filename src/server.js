@@ -31,6 +31,7 @@ import {
 } from './auth.js';
 import { destinationForUser } from './navigation.js';
 import { createApiRouter } from './routes/api.js';
+import { createHorariosAiRouter } from './routes/horarios-ai.js';
 import { createAdminRouter } from './routes/admin.js';
 import {
   alphaRoleFor,
@@ -135,6 +136,8 @@ app.get('/horarios', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.render('horarios');
 });
+
+app.use('/horarios/solicitudes', createHorariosAiRouter());
 
 // Same public /login UI for both independent systems.
 // Backup authentication does NOT use the main app's session database.

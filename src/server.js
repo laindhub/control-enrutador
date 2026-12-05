@@ -130,6 +130,12 @@ app.use('/assets', express.static(publicRoot, {
 
 app.use('/respaldo', createRespaldoRouter());
 
+// Public, browser-local team schedule; independent of database and authentication.
+app.get('/horarios', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.render('horarios');
+});
+
 // Same public /login UI for both independent systems.
 // Backup authentication does NOT use the main app's session database.
 app.get('/login', prepareRespaldoLogin, loginWhenPrimaryOffline(() => startupState));

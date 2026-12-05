@@ -29,6 +29,38 @@ const sundayCount=(n,m)=>monthDays(m).filter(d=>date(d).getUTCDay()===0&&get(n,d
 function save(){try{localStorage.setItem(storageKey,JSON.stringify(data));$('storage').textContent='Guardado en este navegador'}catch{$('storage').textContent='No se pudo guardar en este navegador'}}
 function status(s,w=false){$('status').textContent=s;$('status').classList.toggle('warn',w)}
 function el(tag,txt,cl){const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;if(cl)x.className=cl;return x}
+const compactLabels={'':'—','10-19':'10–19','11-20':'11–20','F':'F'};
+let editorTrigger=null;
+function completeWeek(w){return names.every(n=>offCount(n,w)===2&&weekDays(w).every(d=>get(n,d)))}
+function changeShift(n,d,v){
+ if(v==='F'&&get(n,d)!=='F'&&offCount(n,monday(d))>=2){status(n+' ya tiene sus 2 francos semanales.',true);return false}
+ set(n,d,v);save();render();status(offDay(d)>2?'Atención: más de 2 francos el '+fmt(d,{weekday:'long',day:'numeric'})+'.':'Horario actualizado.',offDay(d)>2);return true;
+}
+function openEditor(n,d,trigger){
+ const dialog=$('dayEditor');editorTrigger=trigger;
+ $('editorTitle').textContent=n;$('editorDate').textContent=fmt(d,{weekday:'long',day:'numeric',month:'long'});
+ $('editorOptions').replaceChildren(...values.slice(1).concat('').map(v=>{
+ const b=el('button',v?labels[v]:'Sin asignar',classes[v]);b.type='button';b.setAttribute('aria-pressed',String(get(n,d)===v));
+ if(v==='F'&&get(n,d)!=='F'&&offCount(n,monday(d))>=2){b.disabled=true;b.textContent='Franco · 2 de 2 asignados'}
+ b.addEventListener('click',()=>{if(changeShift(n,d,v)){dialog.close();const replacement=$('mobileSchedule').querySelector('[data-cell="'+n+'-'+d+'"]');if(replacement)replacement.focus()}});return b
+ }));
+ dialog.showModal();
+}
+$('editorClose').addEventListener('click',()=>{$('dayEditor').close();if(editorTrigger?.isConnected)editorTrigger.focus()});
+$('dayEditor').addEventListener('click',e=>{if(e.target===$('dayEditor')&&e.clientY<$('dayEditor').getBoundingClientRect().top)$('dayEditor').close()});
+function renderMobile(ds){
+ const root=$('mobileSchedule');root.replaceChildren();
+ for(const n of names){const card=el('div',undefined,'mobile-person'),head=el('div',undefined,'mobile-person-head'),count=offCount(n,week);
+ head.append(el('strong',n),el('span',count+' / 2 francos','mobile-count'+(count===2?' done':'')));card.append(head);
+ const grid=el('div',undefined,'mobile-days');
+ ds.forEach((d,i)=>{const cell=el('div',undefined,'mobile-day'+(i===6?' sunday':'')),day=el('span',days[i],'mobile-day-label');day.append(el('strong',fmt(d,{day:'numeric'})));const v=get(n,d),b=el('button',compactLabels[v],'mobile-shift '+classes[v]);b.type='button';b.dataset.cell=n+'-'+d;b.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'})+' · '+(v?labels[v]:'Sin asignar'));b.addEventListener('click',()=>openEditor(n,d,b));cell.append(day,b);grid.append(cell)});
+ card.append(grid);root.append(card)}
+ const coverage=el('div',undefined,'mobile-coverage'),grid=el('div',undefined,'mobile-days');coverage.append(el('strong','Cobertura diaria · personas asignadas'));
+ ds.forEach((d,i)=>{const assigned=names.filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(names.every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/5'));grid.append(cell)});coverage.append(grid);root.append(coverage);
+ const missing=names.filter(n=>offCount(n,week)!==2),empty=names.reduce((a,n)=>a+ds.filter(d=>!get(n,d)).length,0),rule=$('ruleStatus');
+ rule.className='rule-status '+(missing.length||empty?'invalid':'valid');
+ rule.textContent=missing.length?'Francos pendientes: '+missing.map(n=>n+' ('+offCount(n,week)+'/2)').join(', ')+'.':empty?'Los 5 tienen 2 francos. Faltan '+empty+' turnos por asignar.':'Semana completa · 2 francos para cada integrante.';
+}
 function render(){
  $('month').value=month;
  $('weekTitle').textContent='Semana del '+fmt(week,{day:'numeric',month:'short'});
@@ -41,12 +73,13 @@ function render(){
  const body=table.createTBody();
  for(const n of names){const r=body.insertRow();r.append(el('td',n,'name'));
  for(const d of ds){const td=el('td');const sel=el('select',undefined,'shift '+classes[get(n,d)]);sel.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'}));
- for(const v of values){const o=el('option',v?labels[v]:'Sin asignar');o.value=v;sel.append(o)}sel.value=get(n,d);
- sel.addEventListener('change',()=>{const v=sel.value;if(v==='F'&&get(n,d)!=='F'&&offCount(n,week)>=2){sel.value=get(n,d);status(n+' ya tiene 2 francos esta semana.',true);return}set(n,d,v);save();render();status(offDay(d)>2?'Atención: hay más de 2 francos el '+fmt(d,{weekday:'long',day:'numeric'})+'.':'Horario actualizado.',offDay(d)>2)});
+ for(const v of values){const o=el('option',v?labels[v]:'—');o.value=v;sel.append(o)}sel.value=get(n,d);
+ sel.addEventListener('change',()=>{if(!changeShift(n,d,sel.value))sel.value=get(n,d)});
  td.append(sel);r.append(td)}
- r.append(el('td',offCount(n,week)+' / 2','count'))}
+ r.append(el('td',offCount(n,week)+' / 2','count '+(offCount(n,week)===2?'done':'pending')))}
  const r=body.insertRow();r.className='daily';r.append(el('td','Cobertura'));
  for(const d of ds){const assigned=names.filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=names.every(n=>get(n,d));const td=el('td',assigned+' / 5',complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
+ renderMobile(ds);
  $('summary').replaceChildren(...names.map(n=>{const x=el('div',undefined,'person');x.append(el('b',n));const count=sundayCount(n,month);x.append(el('span',count?count+' domingo'+(count===1?'':'s')+' libre'+(count===1?'':'s'):'Sin domingo libre',count?'yes':'no'));return x}));
 }
 function navigate(w){week=w;month=add(w,3).slice(0,7);render();status('')}
@@ -54,28 +87,56 @@ $('prev').addEventListener('click',()=>navigate(add(week,-7)));$('next').addEven
 $('month').addEventListener('change',e=>{if(!/^\d{4}-\d{2}$/.test(e.target.value))return;month=e.target.value;week=monday(month+'-01');render();status('')});
 $('clear').addEventListener('click',()=>{if(!confirm('¿Borrar todos los horarios de esta semana?'))return;for(const n of names)for(const d of weekDays(week))set(n,d,'');save();render();status('Semana limpiada.')});
 function suggest(){
- const weeks=monthWeeks(month);const sundays=monthDays(month).filter(d=>date(d).getUTCDay()===0);
- // Find a maximum feasible assignment of Sundays to people still missing one.
- const missing=names.filter(n=>!sundayCount(n,month));let best=[];
- function dfs(i,picks){if(i===missing.length){if(picks.length>best.length)best=picks.slice();return}
- const n=missing[i];const ordered=sundays.slice().sort((a,b)=>offDay(a)-offDay(b));
- for(const d of ordered)if(!get(n,d)&&offDay(d)<2&&offCount(n,monday(d))<2){set(n,d,'F');picks.push([n,d]);dfs(i+1,picks);picks.pop();set(n,d,'')}
- dfs(i+1,picks)}
- dfs(0,[]);for(const [n,d] of best)set(n,d,'F');
- // For each full Monday–Sunday week, distribute up to two days off.
- for(const w of weeks){const ds=weekDays(w);let changed=true;
- while(changed){changed=false;const order=names.slice().sort((a,b)=>offCount(a,w)-offCount(b,w));for(const n of order){if(offCount(n,w)>=2)continue;
- const opts=ds.filter(d=>!get(n,d)&&offDay(d)<2).sort((a,b)=>{const score=d=>offDay(d)*10+(date(d).getUTCDay()===0&&sundayCount(n,d.slice(0,7))?4:0)+(get(n,add(d,-1))==='F'?2:0)+(get(n,add(d,1))==='F'?2:0);return score(a)-score(b)});
- if(opts.length){set(n,opts[0],'F');changed=true}}}
- // Balance opening and closing shifts within each day and across the week.
- for(const d of ds){let early=names.filter(n=>get(n,d)==='10-19').length,late=names.filter(n=>get(n,d)==='11-20').length;
- const order=names.filter(n=>!get(n,d)).sort((a,b)=>{const balance=n=>ds.filter(x=>get(n,x)==='10-19').length-ds.filter(x=>get(n,x)==='11-20').length;return balance(a)-balance(b)});
- for(const n of order){const v=early<=late?'10-19':'11-20';set(n,d,v);if(v==='10-19')early++;else late++}}
+ const weeks=monthWeeks(month),sundays=monthDays(month).filter(d=>date(d).getUTCDay()===0);
+ // The plan is atomic: restore it if existing assignments prevent exactly two days off.
+ const snapshot=JSON.stringify(data),missing=names.filter(n=>!sundayCount(n,month));
+ let best=null,bestScore=-1;
+ function fillWeek(w){
+  const ds=weekDays(w),needs=names.map(n=>2-offCount(n,w));
+  if(needs.some(x=>x<0))return false;
+  // Bipartite max flow: source -> people -> available dates -> sink.
+  const N=14,S=12,T=13,g=Array.from({length:N},()=>[]);
+  function edge(u,v,c){const f={to:v,cap:c,rev:g[v].length},r={to:u,cap:0,rev:g[u].length};g[u].push(f);g[v].push(r);return f}
+  const refs=[];
+  names.forEach((n,i)=>{edge(S,i,needs[i]);const order=ds.map((d,j)=>({d,j})).sort((a,b)=>offDay(a.d)-offDay(b.d)||((a.j+i)%7)-((b.j+i)%7));
+   for(const {d,j} of order)if(!get(n,d)){refs.push({n,d,e:edge(i,5+j,1)})}
+  });
+  ds.forEach((d,j)=>edge(5+j,T,Math.max(0,2-offDay(d))));
+  let flow=0;
+  while(true){const prev=Array(N).fill(null),q=[S];prev[S]=[-1,-1];for(let i=0;i<q.length&&!prev[T];i++){const u=q[i];g[u].forEach((e,k)=>{if(e.cap>0&&!prev[e.to]){prev[e.to]=[u,k];q.push(e.to)}})}if(!prev[T])break;for(let v=T;v!==S;){const [u,k]=prev[v],e=g[u][k];e.cap--;g[v][e.rev].cap++;v=u}flow++}
+  if(flow!==needs.reduce((a,b)=>a+b,0))return false;
+  for(const {n,d,e} of refs)if(e.cap===0)set(n,d,'F');
+  return true;
  }
- save();render();const pending=names.filter(n=>!sundayCount(n,month));status(pending.length?'Propuesta generada. Sin domingo disponible para '+pending.join(', ')+'. Revisá las asignaciones existentes.':'Propuesta mensual generada. Todos tienen al menos un domingo libre.',pending.length>0)
+ function evaluate(){
+  const before=JSON.stringify(data);
+  if(weeks.every(fillWeek)){
+   const score=names.filter(n=>sundayCount(n,month)>0).length;
+   if(score>bestScore){bestScore=score;best=JSON.stringify(data)}
+  }
+  data=JSON.parse(before);
+ }
+ function dfs(i){
+  if(bestScore===names.length)return;
+  if(i===missing.length){evaluate();return}
+  const n=missing[i];
+  for(const d of sundays.slice().sort((a,b)=>offDay(a)-offDay(b))){if(!get(n,d)&&offDay(d)<2&&offCount(n,monday(d))<2){set(n,d,'F');dfs(i+1);set(n,d,'');if(bestScore===names.length)return}}
+  dfs(i+1)
+ }
+ dfs(0);
+ if(!best){data=JSON.parse(snapshot);status('No se pueden completar los 2 francos de todos con las asignaciones actuales y al menos 3 personas por día. Liberá algunos turnos y volvé a sugerir.',true);return}
+ data=JSON.parse(best);
+ for(const w of weeks){const ds=weekDays(w);
+  for(const d of ds){let early=names.filter(n=>get(n,d)==='10-19').length,late=names.filter(n=>get(n,d)==='11-20').length;
+   const order=names.filter(n=>!get(n,d)).sort((a,b)=>{const balance=n=>ds.filter(x=>get(n,x)==='10-19').length-ds.filter(x=>get(n,x)==='11-20').length;return balance(a)-balance(b)});
+   for(const n of order){const v=early<=late?'10-19':'11-20';set(n,d,v);if(v==='10-19')early++;else late++}
+  }
+ }
+ save();render();const pending=names.filter(n=>!sundayCount(n,month));status(pending.length?'Todos tienen 2 francos semanales. Sin domingo libre para '+pending.join(', ')+'.':'Propuesta generada: 2 francos semanales y al menos 1 domingo libre mensual para todos.',pending.length>0)
 }
 $('suggest').addEventListener('click',suggest);
 function exportPng(){
+ if(!completeWeek(week)){status('No se puede exportar: todos deben tener exactamente 2 francos y los 7 días asignados.',true);$('ruleStatus').scrollIntoView({block:'center',behavior:'smooth'});return}
  const c=document.createElement('canvas');c.width=1600;c.height=820;const ctx=c.getContext('2d');
  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
  const text=(s,x,y,size=22,color='#24242a',weight=500,align='left')=>{ctx.font=weight+' '+size+'px system-ui, sans-serif';ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(s,x,y)};

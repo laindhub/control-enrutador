@@ -85,7 +85,27 @@ function render(){
 function navigate(w){week=w;month=add(w,3).slice(0,7);render();status('')}
 $('prev').addEventListener('click',()=>navigate(add(week,-7)));$('next').addEventListener('click',()=>navigate(add(week,7)));$('today').addEventListener('click',()=>{week=monday(now);month=now.slice(0,7);render();status('')});
 $('month').addEventListener('change',e=>{if(!/^\d{4}-\d{2}$/.test(e.target.value))return;month=e.target.value;week=monday(month+'-01');render();status('')});
-$('clear').addEventListener('click',()=>{if(!confirm('¿Borrar todos los horarios de esta semana?'))return;for(const n of names)for(const d of weekDays(week))set(n,d,'');save();render();status('Semana limpiada.')});
+function clearPeriod(scope){
+ const isMonth=scope==='month';
+ const dates=isMonth?monthDays(month):weekDays(week);
+ const label=isMonth?monthName(month):fmt(week,{day:'numeric',month:'short'})+' al '+fmt(add(week,6),{day:'numeric',month:'short',year:'numeric'});
+ const count=names.reduce((total,n)=>total+dates.filter(d=>get(n,d)).length,0);
+ if(!count){$('clearDialog')?.close();status('No hay horarios para borrar en '+label+'.');return}
+ if(!confirm('¿Borrar '+count+' asignaciones de '+(isMonth?'todo el mes de ':'la semana del ')+label+'? Esta acción no se puede deshacer.'))return;
+ for(const n of names)for(const d of dates)set(n,d,'');
+ $('clearDialog')?.close();save();render();status((isMonth?'Mes':'Semana')+' sin horarios. Se conservaron las demás fechas.');
+}
+$('clear').addEventListener('click',()=>{
+ const dialog=$('clearDialog');
+ if(!dialog){clearPeriod('week');return}
+ $('clearWeekLabel').textContent=fmt(week,{day:'numeric',month:'short'})+' – '+fmt(add(week,6),{day:'numeric',month:'short',year:'numeric'});
+ $('clearMonthLabel').textContent=monthName(month);
+ dialog.showModal();
+});
+$('clearWeek')?.addEventListener('click',()=>clearPeriod('week'));
+$('clearMonth')?.addEventListener('click',()=>clearPeriod('month'));
+$('clearClose')?.addEventListener('click',()=>$('clearDialog').close());
+$('clearCancel')?.addEventListener('click',()=>$('clearDialog').close());
 function suggest(){
  const weeks=monthWeeks(month),sundays=monthDays(month).filter(d=>date(d).getUTCDay()===0);
  // The plan is atomic: restore it if existing assignments prevent exactly two days off.
@@ -147,7 +167,7 @@ function exportPng(){
  names.forEach((n,j)=>{const y=y0+j*rh;text(n,55,y+33,25,'#24242a',750);ds.forEach((d,i)=>{const v=get(n,d);ctx.fillStyle=({'':'#f5f5f6','F':'#fce8eb','10-19':'#f0f3f8','11-20':'#e8f3ef'})[v];ctx.fillRect(x0+i*cw+5,y,cw-10,65);text(labels[v],x0+i*cw+cw/2,y+33,25,({'':'#777982','F':'#b81c31','10-19':'#344761','11-20':'#245b46'})[v],750,'center')});text(offCount(n,week)+' / 2',1470,y+33,22,'#686a75',700,'center')});
  text('Cobertura',55,685,21,'#686a75',650);ds.forEach((d,i)=>text(names.filter(n=>get(n,d)&&get(n,d)!=='F').length+' / 5',x0+i*cw+cw/2,685,20,'#686a75',650,'center'));
  ctx.fillStyle='#e8e8ec';ctx.fillRect(55,724,1490,2);text('Más Dueños · Planificación interna',55,766,20,'#686a75');text('Semana '+week,1545,766,20,'#686a75',500,'right');
- const a=document.createElement('a');a.download='Mas-Duenos-horarios-'+week+'.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove();status('PNG generado.')
+ const a=document.createElement('a');a.download='Mas-Duenos-horarios-'+week+'.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove();status('PNG de la semana generado.')
 }
 $('export').addEventListener('click',exportPng);render();
 })();

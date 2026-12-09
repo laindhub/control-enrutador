@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c1119"><meta name="robots" content="noindex,nofollow">
+<title>Inloop — Aprendé. Aplicá. Repetí.</title>
+<link rel="icon" href="/assets/inloop/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/inloop/inloop.css?v=1">
+<script defer src="/assets/inloop/inloop.js?v=1"></script>
+</head>
+<body>
+<div class="app">
+<aside class="rail" aria-label="Navegación de escritorio">
+<a class="brand" href="/inloop" aria-label="Inloop"><span class="brandmark">∞</span> inloop<span class="mint">.</span></a>
+<div class="workspace"><span class="workspace-mark">M</span><div><strong>Más Dueños</strong><small>Espacio de aprendizaje · Demo</small></div></div>
+<div class="railnav" id="desktopNav"></div>
+<div class="rail-note"><span class="eyebrow">EN TU FLUJO</span><h3>Un minuto puede cambiar tu próxima conversación.</h3><p>Aprendé cuando tengas un momento disponible.</p></div>
+<div class="rail-foot">INLOOP <span>by LAIND</span><br><small>Prototipo de experiencia · v0.1</small></div>
+</aside>
+<main class="phone" aria-label="Inloop">
+<header class="topbar">
+<div class="topbrand"><span class="brandmark">∞</span> inloop<span class="mint">.</span></div>
+<div class="tabs" id="tabs" role="group" aria-label="Feed"><button data-feed="all" class="active">Para vos</button><button data-feed="company">Mi empresa</button></div>
+<button class="iconbutton" id="searchButton" aria-label="Buscar"></button>
+</header>
+<section id="feed" class="feed" aria-label="Microlecciones" tabindex="0"></section>
+<section id="page" class="page" hidden></section>
+<nav class="bottomnav" id="mobileNav" aria-label="Navegación principal"></nav>
+</main>
+<aside class="context" aria-label="Resumen de aprendizaje">
+<div class="eyebrow">TU ESPACIO PERSONAL</div><h2>Pequeños pasos.<br>Mejores resultados.</h2>
+<div class="statbox"><span>Tu actividad de hoy</span><strong id="todayCount">0<small> / 3 lecciones</small></strong><div class="track"><div id="todayBar"></div></div><p id="todayCopy">Empezá con un momento de aprendizaje.</p></div>
+<div class="context-tip"><span class="eyebrow mint">APLICALO HOY</span><h3 id="contextTitle">Una idea para tu próxima atención.</h3><p id="contextText">Deslizá para descubrir una nueva herramienta.</p></div>
+<div class="shortcut">↑ ↓ <span>para cambiar de lección</span><br>Espacio <span>para pausar</span></div>
+</aside>
+</div>
+<dialog id="sheet" class="sheet" aria-labelledby="sheetTitle"><div class="handle"></div><div class="sheet-head"><h2 id="sheetTitle"></h2><button id="closeSheet" class="iconbutton" aria-label="Cerrar">✕</button></div><div id="sheetBody"></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<noscript>Activá JavaScript para explorar la demo de Inloop.</noscript>
+</body></html>

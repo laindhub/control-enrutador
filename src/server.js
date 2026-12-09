@@ -129,6 +129,12 @@ app.use('/assets', express.static(publicRoot, {
   },
 }));
 
+// Inloop: standalone UI prototype, no access to production data or sessions.
+app.get(['/inloop', '/inloop/'], (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(publicRoot, 'inloop', 'index.html'));
+});
+
 app.use('/respaldo', createRespaldoRouter());
 
 // Public, browser-local team schedule; independent of database and authentication.

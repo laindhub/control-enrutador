@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,migrate,validate,apply} from './rotacion-core.js?v=double-meal-6';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,migrate,validate,apply} from './rotacion-core.js?v=available-rooms-7';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -59,7 +59,7 @@ function openCurrentEditor(room){
 }
 function actionPair(room){return editing[room]?[Number($('mp'+room).value),Number($('me'+room).value)]:null;}
 function closeEditor(room){editing[room]=false;}
-function renderEditor(room){$('manual'+room).hidden=!editing[room];$('nextTeam'+room).hidden=editing[room];$('edit'+room).textContent=editing[room]?'Cancelar edición':'Editar equipo';$('edit'+room).setAttribute('aria-expanded',String(editing[room]));$('new'+room).textContent=editing[room]?'Confirmar equipo':canStart(state,room)?'+ Nueva charla':'Esperando turno';}
+function renderEditor(room){$('manual'+room).hidden=!editing[room];$('nextTeam'+room).hidden=editing[room];$('edit'+room).textContent=editing[room]?'Cancelar edición':'Editar equipo';$('edit'+room).setAttribute('aria-expanded',String(editing[room]));$('new'+room).textContent=editing[room]?'Confirmar equipo':canStart(state,room)?'+ Nueva charla':active(state).length<2?'Sin equipo disponible':'Esperando turno';}
 async function act(action){
  const day=dayKey();
  try{await localLock(day,()=>{const r=record(day);if(r.conflict)throw Error('Resolvé primero los cambios pendientes.');const draft=clone(r.state),msg=apply(draft,action);r.queue.push({id:uid(),action:clone(action)});r.state=draft;store(day,r);status(msg);});updateCurrent(true);kick();void flush(day).then(()=>updateCurrent()).catch(e=>{network='offline';updateCurrent();});}
@@ -222,7 +222,7 @@ function renderMeals(){
  $('attendance').replaceChildren(...PEOPLE.map((name,i)=>{const label=el('label','');const present=state.present.includes(i);label.className='person-toggle'+(present?' active':'');const input=el('input','');input.type='checkbox';input.checked=present;input.addEventListener('change',()=>act({type:'presence',person:i,on:input.checked}));label.append(input,el('span',name));return label;}));
  state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).dataset.active=String(r.pair.length===2);$('round'+room).title=r.pair.length===2?'Equipo asignado':'Sin equipo asignado';
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
- const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent='Próxima charla';$('nextLabel'+room).title=later?'Previsión para el turno posterior':'Siguiente equipo previsto';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready&&!activeEditPairs(state,room).length;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
+ const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent='Próxima charla';$('nextLabel'+room).title=later?'Equipo previsto para esta sala; podés iniciarla si hay tres disponibles':'Siguiente equipo previsto';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready&&!activeEditPairs(state,room).length;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
 
  renderMeals();
  renderStats();
@@ -249,7 +249,7 @@ for(let room=0;room<2;room++){
  editButton.addEventListener('keydown',ev=>{if(ev.shiftKey&&['Enter',' '].includes(ev.key)){ev.preventDefault();clearHold();openCurrentEditor(room);}});
  editButton.addEventListener('click',ev=>{
   if(suppressClick&&ev.detail!==0){suppressClick=false;ev.preventDefault();return;}
-  if(!canStart(state,room)){status('La próxima charla todavía no está habilitada. Mantené pulsado Editar equipo para cambiar la actual.',true);return;}
+  if(!canStart(state,room)){status('No hay cobertura suficiente para iniciar esta charla ahora. Mantené pulsado Editar equipo para cambiar la actual.',true);return;}
   if(!editing[room]){const next=suggestion(state,room),free=freeFor(state,room);fillSelect('mp'+room,free,next[0]);fillSelect('me'+room,free.filter(i=>i!==next[0]),next[1]);}
   editing[room]=!editing[room];renderEditor(room);
  });

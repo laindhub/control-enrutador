@@ -15,13 +15,14 @@ function reduced(s){return active(s).length<4;}
 function freeFor(s,room){return reduced(s)?active(s):active(s).filter(i=>!s.rooms[1-room].pair.includes(i));}
 function floaters(s){return active(s).filter(i=>!s.rooms.some(r=>r.pair.includes(i)));}
 function historyTalks(s){
- const talks=[];
+ const talks=[],fixes=new Map();
  for(const event of s.history){
   if(/^(Inicio de hoy|Inicio manual):/.test(event.msg))break;
-  const match=/^Charla ([12]) · #(\d+): (.+) presenta · (.+) enruta$/.exec(event.msg);
-  if(!match)continue;
-  const pair=[PEOPLE.indexOf(match[3]),PEOPLE.indexOf(match[4])];
-  if(pair.every(i=>i>=0)&&pair[0]!==pair[1])talks.push({room:Number(match[1])-1,pair});
+  const fix=event.historyFix;
+  if(fix){const key=fix.room+':'+fix.n;if(!fixes.has(key))fixes.set(key,fix.pair);continue;}
+  const launch=launchInfo(event);if(!launch)continue;
+  const key=launch.room+':'+launch.n,pair=fixes.has(key)?fixes.get(key):launch.pair;
+  if(pair)talks.push({...launch,pair:pair.slice()});
  }
  return talks;
 }
@@ -110,19 +111,84 @@ function activeEditPairs(s,room){
  for(const p of free)for(const e of free)if(activeEditPlan(s,room,[p,e]))pairs.push([p,e]);
  return pairs;
 }
-function creditedRole(s,room,n,role){
- for(let index=0;index<s.history.length;index++){
-  const event=s.history[index];
-  if(/^(Inicio de hoy|Inicio manual):/.test(event.msg))break;
-  const edit=event.activeEdit;
-  if(edit?.room===room&&edit.n===n&&Array.isArray(edit.credits)){
-   const item=edit.credits.find(x=>x.role===role);
-   if(item&&PEOPLE[item.person]!==undefined)return {person:item.person,index};
+function launchInfo(event){
+ const m=/^Charla ([12]) · #(\d+): (.+) presenta · (.+) enruta$/.exec(event.msg);
+ if(!m)return null;
+ const pair=[PEOPLE.indexOf(m[3]),PEOPLE.indexOf(m[4])];
+ return pair.every(i=>i>=0)&&pair[0]!==pair[1]?{room:Number(m[1])-1,n:Number(m[2]),pair}:null;
+}
+function historyRecord(s,room,n){
+ const launchIndex=s.history.findIndex(e=>{const x=launchInfo(e);return x&&x.room===room&&x.n===n;});
+ if(launchIndex<0)return null;
+ const launch=s.history[launchIndex],original=launchInfo(launch).pair;
+ let credits=original.map(person=>({person,index:launchIndex})),latest=launch,cancelled=false,corrected=false;
+ for(let i=launchIndex-1;i>=0;i--){
+  const ev=s.history[i],edit=ev.activeEdit,fix=ev.historyFix;
+  if(edit?.room===room&&edit.n===n&&Array.isArray(edit.credits)&&!cancelled){
+   for(const item of edit.credits)if([0,1].includes(item.role)&&PEOPLE[item.person]!==undefined)credits[item.role]={person:item.person,index:i};
+   latest=ev;
   }
-  const launch=new RegExp('^Charla '+(room+1)+' · #'+n+': (.+) presenta · (.+) enruta$').exec(event.msg);
-  if(launch){const person=PEOPLE.indexOf(launch[role+1]);if(person>=0)return {person,index};}
+  if(fix?.room===room&&fix.n===n){
+   if(fix.pair===null){cancelled=true;credits=[];}
+   else if(!cancelled&&Array.isArray(fix.pair)&&fix.pair.length===2){credits=credits.map((x,role)=>({...x,person:fix.pair[role]}));}
+   corrected=true;latest=ev;
+  }
  }
- return null;
+ const pair=cancelled?null:credits.map(x=>x.person);
+ return {room,n,at:launch.at,pair,original,credits,cancelled,corrected,token:JSON.stringify([launch.at,launch.msg,latest.at,latest.msg,pair])};
+}
+function creditedRole(s,room,n,role){
+ const rec=historyRecord(s,room,n);
+ return rec&&!rec.cancelled?rec.credits[role]:null;
+}
+function rebuildRoleRecency(s){
+ const sequence=new Map();let ordinal=0;
+ for(let i=s.history.length-1;i>=0;i--){
+  const ev=s.history[i],launch=launchInfo(ev);
+  if(launch){for(let role=0;role<2;role++)sequence.set(i+':'+role,++ordinal);}
+  else if(Array.isArray(ev.activeEdit?.credits)){for(const item of ev.activeEdit.credits)sequence.set(i+':'+item.role,++ordinal);}
+ }
+ const offset=Math.max(0,s.seq-ordinal);
+ const next=PEOPLE.map(()=>[0,0]);
+ for(const ev of s.history){
+  const launch=launchInfo(ev);if(!launch)continue;
+  const rec=historyRecord(s,launch.room,launch.n);if(!rec||rec.cancelled)continue;
+  rec.credits.forEach(({person,index},role)=>{const rank=sequence.get(index+':'+role)||0;next[person][role]=Math.max(next[person][role],rank?offset+rank:0);});
+ }
+ s.last=next;
+}
+function fixHistory(s,a){
+ const room=a.room,n=a.n,rec=historyRecord(s,room,n),pair=a.pair;
+ if(!rec||rec.cancelled||a.token!==rec.token)throw Error('El registro cambió. Volvé a abrir la edición.');
+ if(pair!==null&&(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||!pair.every(i=>Number.isInteger(i)&&PEOPLE[i]!==undefined)))throw Error('Elegí dos integrantes distintos.');
+ if(pair&&pair.join(',')===rec.pair.join(','))return 'El registro no cambió.';
+ const boundary=s.history.findIndex(e=>/^(Inicio de hoy|Inicio manual):/.test(e.msg)||PEOPLE.some(name=>e.msg===name+' llegó al salón.'||e.msg.startsWith(name+' salió del salón.')));
+ for(let role=0;role<2;role++){
+  const old=rec.credits[role],replacement=pair?.[role];
+  if(old.person===replacement)continue;
+  if(s.counts[old.person][role]<1)throw Error('No se encontró la asignación original.');
+  const before=boundary>=0?old.index>boundary:s.balanceSince!==null&&Date.parse(s.history[old.index].at)<Date.parse(s.balanceSince);
+  s.counts[old.person][role]--;
+  if(before&&s.balanceBase[old.person][role]>0||s.balanceBase[old.person][role]>s.counts[old.person][role])s.balanceBase[old.person][role]--;
+  if(replacement!==undefined){s.counts[replacement][role]++;if(before)s.balanceBase[replacement][role]++;}
+ }
+ const wasLatest=lastTalk(s)?.room===room&&lastTalk(s)?.n===n;
+ const current=s.rooms[room],isCurrent=current.n===n&&current.pair.length===2;
+ let liveChanged=false;
+ if(isCurrent&&pair===null){current.pair=[];liveChanged=true;}
+ else if(isCurrent&&pair&&current.pair.join(',')===rec.pair.join(',')){
+  const plan=activeEditPlan(s,room,pair);
+  if(plan&&plan.other.join(',')===s.rooms[1-room].pair.join(',')){current.pair=pair.slice();liveChanged=true;}
+ }
+ const message='Charla '+(room+1)+' · #'+n+(pair?' · Corrección de historial: '+PEOPLE[pair[0]]+' presenta · '+PEOPLE[pair[1]]+' enruta':' · Anulada: no se realizó');
+ note(s,message);s.history[0].historyFix={room,n,pair:pair===null?null:pair.slice()};
+ if(wasLatest){
+  const last=historyTalks(s)[0],effective=last?historyRecord(s,last.room,last.n):null;
+  s.lastRoom=last?.room??null;s.lastPair=effective?.pair?.slice()??null;
+ }
+ rebuildRoleRecency(s);
+ assertState(s);
+ return (pair?'Historial corregido.':'Charla anulada.')+(isCurrent&&!liveChanged?' El equipo activo no se modificó.':liveChanged?' Se actualizó también la sala activa.':'');
 }
 function applyHandoff(s,room,pair){
  const r=s.rooms[room];
@@ -243,6 +309,7 @@ function apply(s,a){
  let msg;
  switch(a.type){
  case 'new':if(!isRoom)throw Error('Charla inválida.');nextRoom(s,room,a.pair===null||a.pair===undefined?undefined:a.pair);msg='Charla '+(room+1)+' preparada.';break;
+ case 'fixHistory':if(!isRoom||!Number.isSafeInteger(a.n)||a.n<1)throw Error('Registro inválido.');msg=fixHistory(s,a);break;
  case 'editActive':if(!isRoom)throw Error('Charla inválida.');msg=editActive(s,room,a.pair,a.expected);break;
  case 'release':if(!isRoom)throw Error('Charla inválida.');release(s,room);break;
  case 'presence':if(!isPerson||typeof a.on!=='boolean')throw Error('Persona inválida.');if(s.present.includes(person)!==a.on)presence(s,person,a.on);break;
@@ -256,4 +323,4 @@ function apply(s,a){
  }
  validate(s);return msg||'Equipos actualizados.';
 }
-export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,historyTalks,balanceCounts,activeEditPairs,activeEditPlan,migrate,validate,apply};
+export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,historyTalks,balanceCounts,activeEditPairs,activeEditPlan,historyRecord,launchInfo,migrate,validate,apply};

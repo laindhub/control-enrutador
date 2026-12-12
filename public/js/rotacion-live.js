@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,migrate,validate,apply} from './rotacion-core.js?v=balance-3';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,migrate,validate,apply} from './rotacion-core.js?v=handoff-5';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -32,6 +32,28 @@ function renderSync(){
  $('storage').textContent=storageOK?'Copia local activa · servidor central MySQL':'Sin copia local persistente';
 }
 const editing=[false,false];
+let currentEdit=null;
+function updateCurrentEditor(keep=true){
+ if(!currentEdit)return;
+ const {room,expected}=currentEdit,r=state.rooms[room],pairs=activeEditPairs(state,room);
+ if(r.n!==expected.n||r.pair.join(',')!==expected.pair.join(',')||!pairs.length){
+  $('currentDialog').close();currentEdit=null;status('La charla cambió. Volvé a abrir la edición.',true);return;
+ }
+ const p0=keep?Number($('currentP').value):r.pair[0],e0=keep?Number($('currentE').value):r.pair[1];
+ const presenters=[...new Set(pairs.map(p=>p[0]))];
+ fillSelect('currentP',presenters,p0);
+ const p=Number($('currentP').value),enrutadores=pairs.filter(x=>x[0]===p).map(x=>x[1]);
+ fillSelect('currentE',enrutadores,e0);
+ $('currentSave').disabled=!enrutadores.length;
+}
+function openCurrentEditor(room){
+ const dialog=$('currentDialog'),r=state.rooms[room];if(!dialog)return;
+ if(!activeEditPairs(state,room).length){status('No hay una charla actual disponible para editar.',true);return;}
+ currentEdit={room,expected:{n:r.n,pair:r.pair.slice()}};
+ $('currentTitle').textContent='Editar actual · Charla '+(room+1);
+ updateCurrentEditor(false);
+ if(!dialog.open)dialog.showModal();
+}
 function actionPair(room){return editing[room]?[Number($('mp'+room).value),Number($('me'+room).value)]:null;}
 function closeEditor(room){editing[room]=false;}
 function renderEditor(room){$('manual'+room).hidden=!editing[room];$('nextTeam'+room).hidden=editing[room];$('edit'+room).textContent=editing[room]?'Cancelar edición':'Editar equipo';$('edit'+room).setAttribute('aria-expanded',String(editing[room]));$('new'+room).textContent=editing[room]?'Confirmar equipo':canStart(state,room)?'+ Nueva charla':'Esperando turno';}
@@ -108,24 +130,52 @@ let statsMode='day';
  $('attendance').replaceChildren(...PEOPLE.map((name,i)=>{const label=el('label','');const present=state.present.includes(i);label.className='person-toggle'+(present?' active':'');const input=el('input','');input.type='checkbox';input.checked=present;input.addEventListener('change',()=>act({type:'presence',person:i,on:input.checked}));label.append(input,el('span',name));return label;}));
  state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).dataset.active=String(r.pair.length===2);$('round'+room).title=r.pair.length===2?'Equipo asignado':'Sin equipo asignado';
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
- const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent='Próxima charla';$('nextLabel'+room).title=later?'Previsión para el turno posterior':'Siguiente equipo previsto';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
+ const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent='Próxima charla';$('nextLabel'+room).title=later?'Previsión para el turno posterior':'Siguiente equipo previsto';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready&&!activeEditPairs(state,room).length;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
 
  const paused=state.meal!==null;
  $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
  $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
  const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;
  renderStats();
+ if(currentEdit)updateCurrentEditor();
  $('history').replaceChildren(...(state.history.length?state.history.map(ev=>{const row=el('div','');row.className='event';row.append(el('span',ev.msg),el('time',new Date(ev.at).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'})));return row;}):[el('p','Todavía no se registraron charlas.')]));
  renderSync();
  }
 
 for(let room=0;room<2;room++){
  $('mp'+room).addEventListener('change',()=>{const p=Number($('mp'+room).value),e=Number($('me'+room).value);fillSelect('me'+room,freeFor(state,room).filter(i=>i!==p),e);});
- $('edit'+room).addEventListener('click',()=>{if(!editing[room]){const next=suggestion(state,room),free=freeFor(state,room);fillSelect('mp'+room,free,next[0]);fillSelect('me'+room,free.filter(i=>i!==next[0]),next[1]);}editing[room]=!editing[room];renderEditor(room);});
+ const editButton=$('edit'+room);
+ let holdTimer=null,pressed=null,suppressClick=false;
+ const clearHold=()=>{if(holdTimer!==null)clearTimeout(holdTimer);holdTimer=null;pressed=null;editButton.classList.remove('holding');};
+ editButton.addEventListener('pointerdown',ev=>{
+  if(!ev.isPrimary||ev.button!==0||editButton.disabled)return;
+  clearHold();suppressClick=false;pressed={id:ev.pointerId,x:ev.clientX,y:ev.clientY};
+  if(!activeEditPairs(state,room).length)return;
+  editButton.classList.add('holding');
+  holdTimer=setTimeout(()=>{holdTimer=null;suppressClick=true;pressed=null;editButton.classList.remove('holding');openCurrentEditor(room);},550);
+ });
+ editButton.addEventListener('pointermove',ev=>{if(pressed&&ev.pointerId===pressed.id&&Math.hypot(ev.clientX-pressed.x,ev.clientY-pressed.y)>12){suppressClick=true;clearHold();}});
+ for(const event of ['pointerup','pointercancel','pointerleave','lostpointercapture'])editButton.addEventListener(event,clearHold);
+ editButton.addEventListener('contextmenu',ev=>{ev.preventDefault();});
+ editButton.addEventListener('keydown',ev=>{if(ev.shiftKey&&['Enter',' '].includes(ev.key)){ev.preventDefault();clearHold();openCurrentEditor(room);}});
+ editButton.addEventListener('click',ev=>{
+  if(suppressClick&&ev.detail!==0){suppressClick=false;ev.preventDefault();return;}
+  if(!canStart(state,room)){status('La próxima charla todavía no está habilitada. Mantené pulsado Editar equipo para cambiar la actual.',true);return;}
+  if(!editing[room]){const next=suggestion(state,room),free=freeFor(state,room);fillSelect('mp'+room,free,next[0]);fillSelect('me'+room,free.filter(i=>i!==next[0]),next[1]);}
+  editing[room]=!editing[room];renderEditor(room);
+ });
  $('new'+room).addEventListener('click',()=>{const pair=actionPair(room);closeEditor(room);act({type:'new',room,pair});});
  $('release'+room).addEventListener('click',()=>act({type:'release',room}));
 }
 
+$('currentP')?.addEventListener('change',()=>updateCurrentEditor());
+$('currentCancel')?.addEventListener('click',()=>$('currentDialog').close());
+$('currentDialog')?.addEventListener('close',()=>{currentEdit=null;});
+$('currentForm')?.addEventListener('submit',ev=>{
+ ev.preventDefault();if(!currentEdit)return;
+ const {room,expected}=currentEdit,pair=[Number($('currentP').value),Number($('currentE').value)];
+ $('currentDialog').close();currentEdit=null;act({type:'editActive',room,pair,expected});
+});
 $('preset').addEventListener('click',()=>{if(confirm('¿Preparar el inicio con Thomas, Renzo y Nahuel? Se liberan las charlas actuales, pero se conserva el historial.'))act({type:'preset'});});
 
 $('meal').addEventListener('click',()=>act({type:'meal',person:Number($('mealPerson').value)}));

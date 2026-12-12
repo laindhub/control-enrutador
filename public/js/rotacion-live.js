@@ -21,15 +21,18 @@ function localLock(day,fn){return locked(PREFIX+'local.'+day,fn);}
 function renderSync(){
  const queued=current.queue.length,conflict=current.conflict;
  let previous=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(PREFIX)&&/^\d{4}-\d{2}-\d{2}$/.test(k.slice(PREFIX.length))&&k!==PREFIX+lastDay){const r=JSON.parse(localStorage.getItem(k));previous+=r.queue?.length||0;}}}catch{}
- $('syncText').textContent=conflict?'Conflicto de cambios · requiere revisión':queued?queued+' cambio'+(queued===1?'':'s')+' pendiente'+(queued===1?'':'s')+' · guardado localmente':network==='online'?'Sincronizado con el servidor':network==='connecting'?'Conectando con el servidor…':'Sin conexión · modo local';
- if(!storageOK)$('syncText').textContent+=' · almacenamiento local no disponible';
- if(previous)$('syncText').textContent+=' · '+previous+' pendiente(s) de otros días';
- $('syncText').dataset.mode=conflict||!storageOK?'error':queued||network!=='online'?'pending':'online';
-
- $('syncConflict').hidden=!conflict;
- $('syncConflictText').textContent=conflict?conflict.message:'';
+ const pending=queued+previous;
+ let label=conflict?'Conflicto de cambios · requiere revisión':network==='offline'?'Sin conexión · reintento automático':pending?pending+' cambio(s) pendiente(s) · sincronización automática':network==='online'?'Sincronizado con el servidor':'Conectando con el servidor…';
+ if(!storageOK)label+=' · copia local no disponible';
+ const indicator=$('syncText'),mode=conflict||!storageOK?'error':network==='offline'?'offline':pending||network!=='online'?'pending':'online';
+ indicator.dataset.mode=mode;indicator.title=label;indicator.setAttribute('aria-label',label);
+ if(indicator.classList?.contains('sync-indicator'))indicator.textContent='';else indicator.textContent=label;
+ const warning=$('syncWarning');if(warning)warning.hidden=!conflict&&storageOK;
+ $('syncConflict').hidden=!conflict&&storageOK;
+ $('syncConflictText').textContent=conflict?conflict.message:!storageOK?'No se pudo guardar la copia local. Mantené la app abierta hasta recuperar la sincronización.':'';
+ $('syncUseServer').hidden=!conflict;
  $('syncReapply').hidden=!conflict||current.queue.some(q=>q.action.type==='seed');
- $('storage').textContent=storageOK?'Copia local activa · servidor central MySQL':'Sin copia local persistente';
+ const storage=$('storage');if(storage)storage.textContent=storageOK?'Copia local activa · servidor central MySQL':'Sin copia local persistente';
 }
 const editing=[false,false];
 let currentEdit=null;
@@ -253,11 +256,12 @@ $('preset').addEventListener('click',()=>{if(confirm('¿Preparar el inicio con T
 $('meal').addEventListener('click',()=>act({type:'meal',person:Number($('mealPerson').value)}));
 $('back').addEventListener('click',()=>act({type:'back'}));
 $('reset').addEventListener('click',()=>{if(confirm('¿Reiniciar equipos, pausas y registro de hoy para todos los dispositivos?'))act({type:'reset'});});
-$('syncRetry').addEventListener('click',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
+$('syncRetry')?.addEventListener('click',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
 $('syncUseServer').addEventListener('click',()=>{if(confirm('¿Usar la versión del servidor? Tus cambios pendientes quedarán en una copia local de respaldo.'))resolveConflict(false);});
 $('syncReapply').addEventListener('click',()=>{if(confirm('¿Reaplicar los cambios pendientes sobre la organización del servidor? Verificá que no se hayan registrado ya desde otro dispositivo.'))resolveConflict(true);});
 window.addEventListener('storage',e=>{if(e.key?.startsWith(PREFIX)){updateCurrent();kick();}});
-window.addEventListener('online',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
+window.addEventListener('online',()=>{retryDelay=1000;kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
+window.addEventListener('offline',()=>{network='offline';renderSync();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCurrent();kick();}});
 setInterval(()=>{if(dayKey()!==lastDay){updateCurrent(true);kick();}},15000);
 $('statsDay')?.addEventListener('click',()=>{statsMode='day';renderStats();});

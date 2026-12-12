@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,migrate,validate,apply} from './rotacion-core.js?v=available-rooms-7';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,activeEditPlan,migrate,validate,apply} from './rotacion-core.js?v=active-edit-all-8';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -36,18 +36,32 @@ function renderSync(){
 }
 const editing=[false,false];
 let currentEdit=null;
-function updateCurrentEditor(keep=true){
+function updateCurrentEditor(keep=true,changed=null){
  if(!currentEdit)return;
  const {room,expected}=currentEdit,r=state.rooms[room],pairs=activeEditPairs(state,room);
  if(r.n!==expected.n||r.pair.join(',')!==expected.pair.join(',')||!pairs.length){
   $('currentDialog').close();currentEdit=null;status('La charla cambió. Volvé a abrir la edición.',true);return;
  }
- const p0=keep?Number($('currentP').value):r.pair[0],e0=keep?Number($('currentE').value):r.pair[1];
- const presenters=[...new Set(pairs.map(p=>p[0]))];
- fillSelect('currentP',presenters,p0);
- const p=Number($('currentP').value),enrutadores=pairs.filter(x=>x[0]===p).map(x=>x[1]);
- fillSelect('currentE',enrutadores,e0);
- $('currentSave').disabled=!enrutadores.length;
+ let p=keep?Number($('currentP').value):r.pair[0],e=keep?Number($('currentE').value):r.pair[1];
+ const all=active(state),three=all.length===3;
+ if(three){
+  if(!all.includes(p))p=r.pair[0];
+  if(!all.includes(e))e=r.pair[1];
+  if(p===e){const other=changed==='e'?currentEdit.selection?.[1]:currentEdit.selection?.[0];const replacement=all.includes(other)&&other!==p?other:all.find(i=>i!==p);if(changed==='e')p=replacement;else e=replacement;}
+  fillSelect('currentP',all,p);fillSelect('currentE',all,e);
+ }else{
+  const presenters=[...new Set(pairs.map(x=>x[0]))];fillSelect('currentP',presenters,p);
+  p=Number($('currentP').value);
+  fillSelect('currentE',pairs.filter(x=>x[0]===p).map(x=>x[1]),e);e=Number($('currentE').value);
+ }
+ currentEdit.selection=[p,e];
+ const other=state.rooms[1-room],plan=activeEditPlan(state,room,[p,e]);
+ const adjusts=plan&&plan.other.join(',')!==other.pair.join(',');
+ currentEdit.adjustment=adjusts?{n:other.n,pair:other.pair.slice(),next:plan.other.slice()}:null;
+ const note=$('currentAdjustNote');
+ if(note){note.hidden=!adjusts;note.textContent=adjusts?'Para mantener ambas salas cubiertas, Charla '+(2-room)+' quedará con '+PEOPLE[plan.other[0]]+' presentando y '+PEOPLE[plan.other[1]]+' enrutando.':'';}
+ $('currentSave').textContent=adjusts?'Guardar y ajustar ambas':'Guardar cambios';
+ $('currentSave').disabled=!plan;
 }
 function openCurrentEditor(room){
  const dialog=$('currentDialog'),r=state.rooms[room];if(!dialog)return;
@@ -257,13 +271,15 @@ for(let room=0;room<2;room++){
  $('release'+room).addEventListener('click',()=>act({type:'release',room}));
 }
 
-$('currentP')?.addEventListener('change',()=>updateCurrentEditor());
+$('currentP')?.addEventListener('change',()=>updateCurrentEditor(true,'p'));
+$('currentE')?.addEventListener('change',()=>updateCurrentEditor(true,'e'));
 $('currentCancel')?.addEventListener('click',()=>$('currentDialog').close());
 $('currentDialog')?.addEventListener('close',()=>{currentEdit=null;});
 $('currentForm')?.addEventListener('submit',ev=>{
  ev.preventDefault();if(!currentEdit)return;
- const {room,expected}=currentEdit,pair=[Number($('currentP').value),Number($('currentE').value)];
- $('currentDialog').close();currentEdit=null;act({type:'editActive',room,pair,expected});
+ const {room,expected,adjustment}=currentEdit,pair=[Number($('currentP').value),Number($('currentE').value)];
+ if(adjustment&&!confirm('¿Guardar el cambio y ajustar también el equipo de Charla '+(2-room)+' como se indica?'))return;
+ $('currentDialog').close();currentEdit=null;act({type:'editActive',room,pair,expected:{...expected,...(adjustment?{other:adjustment}:{})}});
 });
 $('preset').addEventListener('click',()=>{if(confirm('¿Preparar el inicio con Thomas, Renzo y Nahuel? Se liberan las charlas actuales, pero se conserva el historial.'))act({type:'preset'});});
 

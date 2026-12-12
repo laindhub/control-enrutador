@@ -3,7 +3,7 @@ const PEOPLE=['Renzo','Thomas','Nahuel','Keren','Nicolás'];
 const ZONE='America/Argentina/Buenos_Aires';
 const START_DAY='2026-12-12';
 function dayKey(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');}
-function fresh(day=dayKey()){const today=day===START_DAY;return {version:2,day,present:today?[0,1,2]:[0,1,2,3,4],manual:today,opening:today,step:0,lastPair:null,lastRoom:null,mealReverse:false,rooms:[{pair:today?[]:[0,1],n:0},{pair:today?[]:[2,3],n:0}],meal:null,counts:PEOPLE.map(()=>[0,0]),last:PEOPLE.map(()=>[0,0]),seq:0,history:[]};}
+function fresh(day=dayKey()){const today=day===START_DAY;return {version:2,day,present:today?[0,1,2]:[0,1,2,3,4],manual:false,opening:today,step:0,lastPair:null,lastRoom:null,mealReverse:false,rooms:[{pair:today?[]:[0,1],n:0},{pair:today?[]:[2,3],n:0}],meal:null,counts:PEOPLE.map(()=>[0,0]),last:PEOPLE.map(()=>[0,0]),seq:0,history:[]};}
 function active(s){return s.present.filter(i=>i!==s.meal);}
 function reduced(s){return active(s).length<4;}
 function freeFor(s,room){return reduced(s)?active(s):active(s).filter(i=>!s.rooms[1-room].pair.includes(i));}
@@ -27,7 +27,7 @@ function suggestion(s,room){
  }
  if(s.opening&&free.includes(1)&&free.includes(0))return [1,0];
  }
- if(!s.manual&&r.n===0&&s.history.length===0&&r.pair.length===2)return r.pair.slice();
+ if(r.n===0&&s.history.length===0&&r.pair.length===2)return r.pair.slice();
  for(const p of free)for(const e of free){if(p===e)continue;if(r.pair.length===2&&available.length&&!available.includes(p)&&!available.includes(e))continue;
  const total=i=>s.counts[i][0]+s.counts[i][1];
  candidates.push({pair:[p,e],score:[s.counts[p][0]+s.counts[e][1],total(p)+total(e),Number(p===r.pair[0])+Number(e===r.pair[1]),s.last[p][0]+s.last[e][1],p,e]});}
@@ -40,7 +40,7 @@ function coverOrRelease(s,i){const room=s.rooms.findIndex(r=>r.pair.includes(i))
 function presence(s,i,on){if(on){if(!s.present.includes(i))s.present.push(i);s.present.sort((a,b)=>a-b);if(s.present.length>3)s.opening=false;note(s,PEOPLE[i]+' llegó al salón.');}else{ s.present=s.present.filter(x=>x!==i);if(s.meal===i){s.meal=null;s.mealReverse=false;}note(s,PEOPLE[i]+' salió del salón.'+coverOrRelease(s,i));}assertState(s);}
 function startMeal(s,i){if(s.meal!==null)throw Error('Ya hay una persona comiendo.');if(!active(s).includes(i))throw Error('Seleccioná una persona presente.');s.mealReverse=s.rooms.some(r=>r.pair[1]===i)||s.lastPair?.[1]===i;s.meal=i;const msg=PEOPLE[i]+' salió a comer.'+coverOrRelease(s,i)+(s.mealReverse?' Rotación inversa durante la pausa si quedan menos de cuatro activos.':'');note(s,msg);assertState(s);return msg;}
 function endMeal(s){if(s.meal===null)throw Error('No hay pausa activa.');const name=PEOPLE[s.meal];s.meal=null;s.mealReverse=false;const msg=name+' volvió al salón y queda disponible.';note(s,msg);assertState(s);return msg;}
-function preset(s){s.present=[0,1,2];s.meal=null;s.rooms.forEach(r=>r.pair=[]);s.manual=true;s.opening=true;s.step=0;s.lastPair=null;s.lastRoom=null;s.mealReverse=false;note(s,'Inicio manual: Thomas, Renzo y Nahuel presentes.');assertState(s);}
+function preset(s){s.present=[0,1,2];s.meal=null;s.rooms.forEach(r=>r.pair=[]);s.manual=false;s.opening=true;s.step=0;s.lastPair=null;s.lastRoom=null;s.mealReverse=false;note(s,'Inicio de hoy: Thomas, Renzo y Nahuel presentes.');assertState(s);}
 
 // Migrate existing browser data without losing the day's assignment history.
 function migrate(s){

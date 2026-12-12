@@ -2,7 +2,7 @@ import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,suggestion,nex
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
-let storageOK=true,csrf='',network='connecting',errorText='',busy=false,retryDelay=1000,lastDay=dayKey(),wake;
+let storageOK=true,network='connecting',errorText='',busy=false,retryDelay=1000,lastDay=dayKey(),wake;
 const memory=new Map();
 function getRaw(key){try{return localStorage.getItem(key);}catch{storageOK=false;return null;}}
 function store(day,r){memory.set(day,r);try{localStorage.setItem(PREFIX+day,JSON.stringify(r));storageOK=true;}catch{storageOK=false;}}
@@ -21,11 +21,11 @@ function localLock(day,fn){return locked(PREFIX+'local.'+day,fn);}
 function renderSync(){
  const queued=current.queue.length,conflict=current.conflict;
  let previous=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(PREFIX)&&/^\d{4}-\d{2}-\d{2}$/.test(k.slice(PREFIX.length))&&k!==PREFIX+lastDay){const r=JSON.parse(localStorage.getItem(k));previous+=r.queue?.length||0;}}}catch{}
- $('syncText').textContent=conflict?'Conflicto de cambios · requiere revisión':network==='auth'?'Iniciá sesión para sincronizar':queued?queued+' cambio'+(queued===1?'':'s')+' pendiente'+(queued===1?'':'s')+' · guardado localmente':network==='online'?'Sincronizado con el servidor':network==='connecting'?'Conectando con el servidor…':'Sin conexión · modo local';
+ $('syncText').textContent=conflict?'Conflicto de cambios · requiere revisión':queued?queued+' cambio'+(queued===1?'':'s')+' pendiente'+(queued===1?'':'s')+' · guardado localmente':network==='online'?'Sincronizado con el servidor':network==='connecting'?'Conectando con el servidor…':'Sin conexión · modo local';
  if(!storageOK)$('syncText').textContent+=' · almacenamiento local no disponible';
  if(previous)$('syncText').textContent+=' · '+previous+' pendiente(s) de otros días';
- $('syncText').dataset.mode=conflict||network==='auth'||!storageOK?'error':queued||network!=='online'?'pending':'online';
- $('syncLogin').hidden=network!=='auth';
+ $('syncText').dataset.mode=conflict||!storageOK?'error':queued||network!=='online'?'pending':'online';
+
  $('syncConflict').hidden=!conflict;
  $('syncConflictText').textContent=conflict?conflict.message:'';
  $('syncReapply').hidden=!conflict||current.queue.some(q=>q.action.type==='seed');
@@ -59,13 +59,13 @@ function closeEditor(room){editing[room]=false;}
 function renderEditor(room){$('manual'+room).hidden=!editing[room];$('nextTeam'+room).hidden=editing[room];$('edit'+room).textContent=editing[room]?'Cancelar edición':'Editar equipo';$('edit'+room).setAttribute('aria-expanded',String(editing[room]));$('new'+room).textContent=editing[room]?'Confirmar equipo':canStart(state,room)?'+ Nueva charla':'Esperando turno';}
 async function act(action){
  const day=dayKey();
- try{await localLock(day,()=>{const r=record(day);if(r.conflict)throw Error('Resolvé primero los cambios pendientes.');const draft=clone(r.state),msg=apply(draft,action);r.queue.push({id:uid(),action:clone(action)});r.state=draft;store(day,r);status(msg);});updateCurrent(true);kick();void flush(day).then(()=>updateCurrent()).catch(e=>{if(network!=='auth')network='offline';updateCurrent();});}
+ try{await localLock(day,()=>{const r=record(day);if(r.conflict)throw Error('Resolvé primero los cambios pendientes.');const draft=clone(r.state),msg=apply(draft,action);r.queue.push({id:uid(),action:clone(action)});r.state=draft;store(day,r);status(msg);});updateCurrent(true);kick();void flush(day).then(()=>updateCurrent()).catch(e=>{network='offline';updateCurrent();});}
  catch(e){updateCurrent(true);status(e.message,true);}
 }
 async function request(day,{method='GET',since,wait=false,body}={}){
  const query=new URLSearchParams({day});if(since!==undefined)query.set('since',String(since));if(wait)query.set('wait','1');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),wait?16000:9000);
- try{const res=await fetch('/api/rotacion?'+query,{method,credentials:'same-origin',cache:'no-store',headers:method==='POST'?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{Accept:'application/json'},body:body?JSON.stringify(body):undefined,signal:controller.signal});let data;try{data=await res.json();}catch{throw Error('Servidor no disponible');}if(res.status===401){network='auth';throw Error(data.error);}if(res.status===403){csrf='';network='auth';throw Error(data.error);}if(!res.ok&&![409,422].includes(res.status))throw Error(data.error||'Servidor no disponible');if(data.csrf)csrf=data.csrf;network='online';errorText='';return {status:res.status,...data};}finally{clearTimeout(timer);}
+ try{const res=await fetch('/api/rotacion?'+query,{method,credentials:'omit',cache:'no-store',headers:method==='POST'?{'Content-Type':'application/json'}:{Accept:'application/json'},body:body?JSON.stringify(body):undefined,signal:controller.signal});let data;try{data=await res.json();}catch{throw Error('Servidor no disponible');}if(!res.ok&&![409,422].includes(res.status))throw Error(data.error||'Servidor no disponible');network='online';errorText='';return {status:res.status,...data};}finally{clearTimeout(timer);}
 }
 function optimistic(server,queue){let s=clone(server);for(const q of queue){if(q.action.type==='seed')s=clone(q.seed);else apply(s,q.action);}return s;}
 async function markConflict(day,snapshot,message){await localLock(day,()=>{const r=record(day);r.conflict={revision:snapshot.revision,state:snapshot.state,message};store(day,r);});}
@@ -73,7 +73,7 @@ async function flush(day){
  return locked(PREFIX+'sync.'+day,async()=>{
   let r=record(day);if(r.conflict)return;
   // Always read once after startup or reconnect, to refresh CSRF and discover remote state.
-  if(!csrf||!r.queue.length){
+  if(!r.queue.length){
    const remote=await request(day);
    await localLock(day,()=>{const latest=record(day);if(!latest.queue.length&&!latest.conflict&&remote.state&&remote.revision>=latest.revision){latest.state=migrate(remote.state);latest.revision=remote.revision;store(day,latest);}});r=record(day);
   }
@@ -109,7 +109,7 @@ async function loop(){
    const remote=await request(day,{since:r.revision,wait:true});
    await localLock(day,()=>{const latest=record(day);if(!latest.queue.length&&!latest.conflict&&remote.state&&remote.revision>=latest.revision){latest.state=migrate(remote.state);latest.revision=remote.revision;store(day,latest);}});
    updateCurrent();
-  }catch(e){if(network!=='auth')network='offline';errorText=e.message;updateCurrent();await delay(network==='auth'?5000:retryDelay);retryDelay=Math.min(30000,retryDelay*2);}
+  }catch(e){network='offline';errorText=e.message;updateCurrent();await delay(retryDelay);retryDelay=Math.min(30000,retryDelay*2);}
  }
 }
  function el(tag,txt){const n=document.createElement(tag);n.textContent=txt;return n;}

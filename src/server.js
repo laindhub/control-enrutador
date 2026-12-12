@@ -32,6 +32,7 @@ import {
 import { destinationForUser } from './navigation.js';
 import { createApiRouter } from './routes/api.js';
 import { createHorariosAiRouter } from './routes/horarios-ai.js';
+import { createRotationRouter } from './routes/rotacion.js';
 import { createAdminRouter } from './routes/admin.js';
 import {
   alphaRoleFor,
@@ -315,6 +316,7 @@ app.use(sessionMiddleware);
 app.use(enableSalonSession);
 app.use(validateSessionUser);
 app.use(attachLocals);
+app.use('/api/rotacion', createRotationRouter());
 app.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();

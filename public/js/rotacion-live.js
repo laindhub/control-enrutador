@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,balanceCounts,migrate,validate,apply} from './rotacion-core.js?v=balance-3';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,migrate,validate,apply} from './rotacion-core.js?v=balance-3';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -110,9 +110,7 @@ let statsMode='day';
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
  const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent=later?'Turno siguiente · previsión':'Próxima charla · automática';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
 
- const f=floaters(state),paused=state.meal!==null;
- $('floater').textContent=f.length?f.map(i=>PEOPLE[i]).join(' · '):reduced(state)?'Todos asignados':'Sin rotativo';
- $('floatNote').textContent=reduced(state)?(state.mealReverse?'Rotación inversa: el enrutador pasa a presentar.':'Rotación normal: el presentador pasa a enrutar.')+(active(state).length===3?' Las salas se escalonan y conservan su equipo anterior hasta su siguiente turno o liberación.':' Con dos personas solo se puede cubrir una charla por vez.'):paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
+ const paused=state.meal!==null;
  $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
  $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
  const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;

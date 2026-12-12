@@ -145,6 +145,12 @@ app.get('/horarios', (_req, res) => {
 
 app.use('/horarios/solicitudes', createHorariosAiRouter());
 
+// Independent browser-local talk rotation, following the horarios tool.
+app.get(['/rotacion', '/rotacion/'], (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.render('rotacion');
+});
+
 // Same public /login UI for both independent systems.
 // Backup authentication does NOT use the main app's session database.
 app.get('/login', prepareRespaldoLogin, loginWhenPrimaryOffline(() => startupState));

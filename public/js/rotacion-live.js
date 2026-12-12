@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,migrate,validate,apply} from './rotacion-core.js?v=auto-next-1';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,migrate,validate,apply} from './rotacion-core.js?v=stagger-2';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -34,7 +34,7 @@ function renderSync(){
 const editing=[false,false];
 function actionPair(room){return editing[room]?[Number($('mp'+room).value),Number($('me'+room).value)]:null;}
 function closeEditor(room){editing[room]=false;}
-function renderEditor(room){$('manual'+room).hidden=!editing[room];$('nextTeam'+room).hidden=editing[room];$('edit'+room).textContent=editing[room]?'Cancelar edición':'Editar equipo';$('edit'+room).setAttribute('aria-expanded',String(editing[room]));$('new'+room).textContent=editing[room]?'Confirmar equipo':'+ Nueva charla';}
+function renderEditor(room){$('manual'+room).hidden=!editing[room];$('nextTeam'+room).hidden=editing[room];$('edit'+room).textContent=editing[room]?'Cancelar edición':'Editar equipo';$('edit'+room).setAttribute('aria-expanded',String(editing[room]));$('new'+room).textContent=editing[room]?'Confirmar equipo':canStart(state,room)?'+ Nueva charla':'Esperando turno';}
 async function act(action){
  const day=dayKey();
  try{await localLock(day,()=>{const r=record(day);if(r.conflict)throw Error('Resolvé primero los cambios pendientes.');const draft=clone(r.state),msg=apply(draft,action);r.queue.push({id:uid(),action:clone(action)});r.state=draft;store(day,r);status(msg);});updateCurrent(true);kick();void flush(day).then(()=>updateCurrent()).catch(e=>{if(network!=='auth')network='offline';updateCurrent();});}
@@ -98,13 +98,13 @@ async function loop(){
  $('attendanceNote').textContent=state.present.length+' de 5 presentes · '+active(state).length+' disponibles para trabajar';
  
  $('attendance').replaceChildren(...PEOPLE.map((name,i)=>{const label=el('label','');const present=state.present.includes(i);label.className='person-toggle'+(present?' active':'');const input=el('input','');input.type='checkbox';input.checked=present;input.addEventListener('change',()=>act({type:'presence',person:i,on:input.checked}));label.append(input,el('span',name));return label;}));
- state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).textContent=r.pair.length?(r.n?'Charla #'+r.n:'Equipo preparado'):(reduced(state)&&state.rooms[1-room].pair.length?'Disponible para la próxima charla':'Sin equipo activo');
+ state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).textContent=r.pair.length?(r.n?'Charla #'+r.n+(reduced(state)&&nextRoomIndex(state)===room?' · anterior':''):'Equipo preparado'):(reduced(state)&&nextRoomIndex(state)===room?'Próxima sala':'Sin equipo activo');
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
- const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';$('new'+room).disabled=free.length<2;$('edit'+room).disabled=free.length<2;$('release'+room).disabled=!r.pair.length;renderEditor(room);});
+ const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent=later?'Turno siguiente · previsión':'Próxima charla · automática';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
  $('both').disabled=active(state).length<4;$('both').hidden=active(state).length<4;
  const f=floaters(state),paused=state.meal!==null;
- $('floater').textContent=f.length?f.map(i=>PEOPLE[i]).join(' · '):'Sin rotativo';
- $('floatNote').textContent=reduced(state)?(state.mealReverse?'Rotación inversa: el enrutador pasa a presentar.':'Rotación normal: el presentador pasa a enrutar.')+' El próximo equipo es el mismo para cualquiera de las dos salas; al iniciar una, se libera la otra.':paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
+ $('floater').textContent=f.length?f.map(i=>PEOPLE[i]).join(' · '):reduced(state)?'Todos asignados':'Sin rotativo';
+ $('floatNote').textContent=reduced(state)?(state.mealReverse?'Rotación inversa: el enrutador pasa a presentar.':'Rotación normal: el presentador pasa a enrutar.')+(active(state).length===3?' Las salas se escalonan y conservan su equipo anterior hasta su siguiente turno o liberación.':' Con dos personas solo se puede cubrir una charla por vez.'):paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
  $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
  $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
  const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;

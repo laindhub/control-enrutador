@@ -146,7 +146,8 @@ app.get('/horarios', (_req, res) => {
 
 app.use('/horarios/solicitudes', createHorariosAiRouter());
 
-// Independent browser-local talk rotation, following the horarios tool.
+// Public talk rotation with independent database synchronization; no account required.
+app.use('/api/rotacion', createRotationRouter());
 app.get(['/rotacion', '/rotacion/'], (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.render('rotacion');
@@ -316,7 +317,7 @@ app.use(sessionMiddleware);
 app.use(enableSalonSession);
 app.use(validateSessionUser);
 app.use(attachLocals);
-app.use('/api/rotacion', createRotationRouter());
+
 app.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();

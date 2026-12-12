@@ -20,7 +20,7 @@ function historyTalks(s){
  return talks;
 }
 function lastTalk(s){return historyTalks(s)[0]??(s.lastPair&&[0,1].includes(s.lastRoom)?{room:s.lastRoom,pair:s.lastPair}:null);}
-function nextRoomIndex(s){const last=lastTalk(s);return last?1-last.room:null;}
+function nextRoomIndex(s){const last=lastTalk(s);return last?1-last.room:0;}
 function canStart(s,room){if(freeFor(s,room).length<2)return false;return !reduced(s)||nextRoomIndex(s)===null||nextRoomIndex(s)===room;}
 function roleStep(s,last){
  const free=active(s);

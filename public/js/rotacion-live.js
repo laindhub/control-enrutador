@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,migrate,validate,apply} from './rotacion-core.js?v=handoff-5';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,suggestion,nextRoomIndex,canStart,balanceCounts,activeEditPairs,migrate,validate,apply} from './rotacion-core.js?v=double-meal-6';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -198,6 +198,23 @@ function renderHistory(){
  }));
 }
 
+function renderMeals(){
+ const paused=mealPeople(state),available=active(state),allowed=canMeal(state),list=$('mealList');
+ const capacity=$('mealCapacity');if(capacity)capacity.textContent=paused.length+' de 2';
+ $('mealNote').textContent=paused.length===2?'Hay dos personas en pausa. Registrá cada regreso por separado.':!allowed?'Deben quedar al menos dos personas disponibles.':paused.length===1?'Podés enviar a una persona más a comer.':'Seleccioná quién se retira temporalmente.';
+ if(list)list.replaceChildren(...paused.map(person=>{
+  const row=el('div','');row.className='meal-row';
+  const icon=el('div','');icon.className='meal-icon';icon.append(historyIcon('meal'));
+  const name=el('div','');name.className='meal-name';name.append(el('strong',PEOPLE[person]),el('small','En pausa'));
+  const back=el('button','Volvió');back.type='button';back.setAttribute('aria-label',PEOPLE[person]+' volvió al salón');back.addEventListener('click',()=>act({type:'back',person}));
+  row.append(icon,name,back);return row;
+ }));
+ const legacyBack=$('back');legacyBack.hidden=Boolean(list)||paused.length!==1;
+ const field=$('mealPerson'),button=$('meal');
+ field.hidden=!allowed;button.hidden=!allowed;button.disabled=!allowed;
+ const prev=Number(field.value);fillSelect('mealPerson',available,prev);
+}
+
  function render(){
  $('date').textContent=new Intl.DateTimeFormat('es-AR',{timeZone:ZONE,weekday:'long',day:'numeric',month:'long'}).format(new Date());
  $('attendanceNote').textContent=state.present.length+' de 5 presentes · '+active(state).length+' disponibles para trabajar';
@@ -207,10 +224,7 @@ function renderHistory(){
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
  const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent='Próxima charla';$('nextLabel'+room).title=later?'Previsión para el turno posterior':'Siguiente equipo previsto';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready&&!activeEditPairs(state,room).length;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
 
- const paused=state.meal!==null;
- $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
- $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
- const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;
+ renderMeals();
  renderStats();
  if(currentEdit)updateCurrentEditor();
  renderHistory();
@@ -254,7 +268,7 @@ $('currentForm')?.addEventListener('submit',ev=>{
 $('preset').addEventListener('click',()=>{if(confirm('¿Preparar el inicio con Thomas, Renzo y Nahuel? Se liberan las charlas actuales, pero se conserva el historial.'))act({type:'preset'});});
 
 $('meal').addEventListener('click',()=>act({type:'meal',person:Number($('mealPerson').value)}));
-$('back').addEventListener('click',()=>act({type:'back'}));
+$('back')?.addEventListener('click',()=>{const paused=mealPeople(state);if(paused.length===1)act({type:'back',person:paused[0]});});
 $('reset').addEventListener('click',()=>{if(confirm('¿Reiniciar equipos, pausas y registro de hoy para todos los dispositivos?'))act({type:'reset'});});
 $('syncRetry')?.addEventListener('click',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
 $('syncUseServer').addEventListener('click',()=>{if(confirm('¿Usar la versión del servidor? Tus cambios pendientes quedarán en una copia local de respaldo.'))resolveConflict(false);});

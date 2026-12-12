@@ -118,10 +118,26 @@ async function loop(){
 let statsMode='day';
  function renderStats(){
   const phase=statsMode==='phase';
-  const switcher=$('statsMode'),detail=$('balanceNote');
-  if(switcher){switcher.textContent=phase?'Ver todo el día':'Ver tramo actual';switcher.setAttribute('aria-pressed',String(phase));}
-  if(detail)detail.textContent=state.balanceSince?'El reparto se equilibra desde el último cambio de equipo ('+new Date(state.balanceSince).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'})+'). El historial diario no se reinicia.':'El reparto se equilibra desde el inicio del día.';
-  $('stats').replaceChildren(...PEOPLE.map((name,i)=>{const tr=el('tr','');const c=phase?balanceCounts(state,i):state.counts[i];[name,c[0],c[1],c[0]+c[1]].forEach(v=>tr.append(el('td',String(v))));return tr;}));
+  $('statsDay')?.setAttribute('aria-pressed',String(!phase));
+  $('statsPhase')?.setAttribute('aria-pressed',String(phase));
+  const detail=$('balanceNote'),since=state.balanceSince?new Date(state.balanceSince).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'}):null;
+  if(detail)detail.textContent=phase?(since?'Desde las '+since+' · último cambio de integrantes.':'Desde el inicio del día.')+' El reparto se equilibra en este período.':(since?'Acumulado de todo el día. El equilibrio se calcula desde las '+since+'.':'Acumulado desde el inicio del día.');
+  const rows=PEOPLE.map((name,i)=>{const values=phase?balanceCounts(state,i):state.counts[i];return {name,p:values[0],e:values[1],total:values[0]+values[1]};});
+  const totalP=rows.reduce((sum,r)=>sum+r.p,0),totalE=rows.reduce((sum,r)=>sum+r.e,0);
+  const max=Math.max(1,...rows.map(r=>r.total));
+  $('statsTotal').textContent=String(totalP+totalE);$('statsPresent').textContent=String(totalP);$('statsRoute').textContent=String(totalE);
+  $('stats').replaceChildren(...rows.map(r=>{
+   const item=el('div','');item.className='reparto-person';item.setAttribute('role','listitem');
+   const head=el('div','');head.className='reparto-row-head';
+   const name=el('div','');name.className='reparto-person-name';const initial=el('span',r.name[0]);initial.className='reparto-initial';initial.setAttribute('aria-hidden','true');name.append(initial,el('span',r.name));
+   const total=el('strong',String(r.total));total.className='reparto-total';total.append(el('small','total'));head.append(name,total);
+   const track=el('div','');track.className='reparto-track';track.setAttribute('aria-hidden','true');
+   for(const [role,n] of [['present',r.p],['route',r.e]]){const segment=el('span','');segment.className='reparto-segment '+role;segment.style.width=(n/max*100)+'%';track.append(segment);}
+   const values=el('div','');values.className='reparto-values';const p=el('span',r.p+' presentó');p.className='present';const e=el('span',r.e+' enrutó');e.className='route';values.append(p,e);
+   item.append(head,track,values);return item;
+  }));
+  const ticks=[...new Set([0,Math.floor(max/2),max])];
+  $('statsAxis').replaceChildren(...ticks.map(n=>el('span',String(n))));
  }
  function render(){
  $('date').textContent=new Intl.DateTimeFormat('es-AR',{timeZone:ZONE,weekday:'long',day:'numeric',month:'long'}).format(new Date());
@@ -188,9 +204,10 @@ window.addEventListener('storage',e=>{if(e.key?.startsWith(PREFIX)){updateCurren
 window.addEventListener('online',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCurrent();kick();}});
 setInterval(()=>{if(dayKey()!==lastDay){updateCurrent(true);kick();}},15000);
-$('statsMode')?.addEventListener('click',()=>{statsMode=statsMode==='day'?'phase':'day';renderStats();});
+$('statsDay')?.addEventListener('click',()=>{statsMode='day';renderStats();});
+$('statsPhase')?.addEventListener('click',()=>{statsMode='phase';renderStats();});
 
-const screens={charlas:'Rotación de charlas',equipo:'Equipo presente',reparto:'Reparto de hoy',historial:'Historial'};
+const screens={charlas:'Rotación de charlas',equipo:'Equipo presente',reparto:'Reparto',historial:'Historial'};
 let visibleScreen=null;
 function showScreen(){
  const key=location.hash.slice(1),screen=Object.hasOwn(screens,key)?key:'charlas';

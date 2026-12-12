@@ -6,7 +6,8 @@ const CYCLE=[[1,0],[2,1],[0,2]];
 function dayKey(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');}
 function fresh(day=dayKey()){const today=day===START_DAY;return {version:2,day,present:today?[0,1,2]:[0,1,2,3,4],manual:today,opening:today,step:0,rooms:[{pair:today?[]:[0,1],n:0},{pair:today?[]:[2,3],n:0}],meal:null,counts:PEOPLE.map(()=>[0,0]),last:PEOPLE.map(()=>[0,0]),seq:0,history:[]};}
 function active(s){return s.present.filter(i=>i!==s.meal);}
-function freeFor(s,room){return active(s).filter(i=>!s.rooms[1-room].pair.includes(i));}
+function reduced(s){return active(s).length<4;}
+function freeFor(s,room){return reduced(s)?active(s):active(s).filter(i=>!s.rooms[1-room].pair.includes(i));}
 function floaters(s){return active(s).filter(i=>!s.rooms.some(r=>r.pair.includes(i)));}
 function assertState(s){const ids=s.rooms.flatMap(r=>r.pair);if(s.rooms.some(r=>r.pair.length!==0&&r.pair.length!==2)||new Set(ids).size!==ids.length||ids.some(i=>!active(s).includes(i)))throw Error('Asignación inválida.');if(s.meal!==null&&!s.present.includes(s.meal))throw Error('Pausa inválida.');}
 function note(s,msg){s.history.unshift({at:new Date().toISOString(),msg});}
@@ -21,7 +22,7 @@ function suggestion(s,room){
  candidates.sort((a,b)=>{for(let i=0;i<a.score.length;i++){const d=a.score[i]-b.score[i];if(d)return d;}return 0;});
  return candidates[0]?.pair||[];
 }
-function nextRoom(s,room,pair=suggestion(s,room)){const free=freeFor(s,room);if(pair.length!==2||pair[0]===pair[1]||!pair.every(i=>free.includes(i)))throw Error('Elegí dos personas disponibles y distintas.');const r=s.rooms[room];r.pair=pair.slice();r.n++;pair.forEach((i,role)=>credit(s,i,role));if(s.opening)s.step++;note(s,'Charla '+(room+1)+' · #'+r.n+': '+PEOPLE[pair[0]]+' presenta · '+PEOPLE[pair[1]]+' enruta');assertState(s);}
+function nextRoom(s,room,pair=suggestion(s,room)){const free=freeFor(s,room);if(pair.length!==2||pair[0]===pair[1]||!pair.every(i=>free.includes(i)))throw Error('Elegí dos personas disponibles y distintas.');if(reduced(s)&&s.rooms[1-room].pair.length){s.rooms[1-room].pair=[];note(s,'Charla '+(2-room)+' liberada automáticamente al preparar Charla '+(room+1)+'.');}const r=s.rooms[room];r.pair=pair.slice();r.n++;pair.forEach((i,role)=>credit(s,i,role));if(s.opening)s.step++;note(s,'Charla '+(room+1)+' · #'+r.n+': '+PEOPLE[pair[0]]+' presenta · '+PEOPLE[pair[1]]+' enruta');assertState(s);}
 function release(s,room){s.rooms[room].pair=[];note(s,'Charla '+(room+1)+' liberada.');}
 function coverOrRelease(s,i){const room=s.rooms.findIndex(r=>r.pair.includes(i));if(room<0)return '';const r=s.rooms[room],role=r.pair.indexOf(i),cover=floaters(s)[0];if(cover===undefined){r.pair=[];return ' Charla '+(room+1)+' liberada por falta de cobertura.';}r.pair[role]=cover;return ' '+PEOPLE[cover]+' cubre '+(role===0?'presentación':'enrutamiento')+' de Charla '+(room+1)+'.';}
 function presence(s,i,on){if(on){if(!s.present.includes(i))s.present.push(i);s.present.sort((a,b)=>a-b);if(s.present.length>3)s.opening=false;note(s,PEOPLE[i]+' llegó al salón.');}else{ s.present=s.present.filter(x=>x!==i);if(s.meal===i)s.meal=null;note(s,PEOPLE[i]+' salió del salón.'+coverOrRelease(s,i));}assertState(s);}
@@ -42,13 +43,13 @@ if(typeof document!=='undefined'){
  $('attendanceNote').textContent=state.present.length+' de 5 presentes · '+active(state).length+' disponibles para trabajar';
  $('manual').checked=state.manual;
  $('attendance').replaceChildren(...PEOPLE.map((name,i)=>{const label=el('label','');const present=state.present.includes(i);label.className='person-toggle'+(present?' active':'');const input=el('input','');input.type='checkbox';input.checked=present;input.addEventListener('change',()=>act(s=>presence(s,i,input.checked)));label.append(input,el('span',name));return label;}));
- state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).textContent=r.pair.length?(r.n?'Charla #'+r.n:'Equipo preparado'):'Sin equipo activo';
+ state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).textContent=r.pair.length?(r.n?'Charla #'+r.n:'Equipo preparado'):(reduced(state)&&state.rooms[1-room].pair.length?'Disponible para la próxima charla':'Sin equipo activo');
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
- $('manual'+room).hidden=!state.manual;fillSelect('mp'+room,free,next[0]);fillSelect('me'+room,free,next[1]);$('new'+room).disabled=free.length<2;$('release'+room).disabled=!r.pair.length;});
+ $('manual'+room).hidden=!state.manual;fillSelect('mp'+room,free,next[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),next[1]);$('new'+room).disabled=free.length<2;$('release'+room).disabled=!r.pair.length;});
  $('both').disabled=state.manual||active(state).length<4;$('both').hidden=state.manual;
  const f=floaters(state),paused=state.meal!==null;
  $('floater').textContent=f.length?f.map(i=>PEOPLE[i]).join(' · '):'Sin rotativo';
- $('floatNote').textContent=active(state).length<4?'Equipo reducido · una sola charla simultánea.':paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
+ $('floatNote').textContent=active(state).length<4?'Equipo reducido · al preparar una charla se libera automáticamente la otra.':paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
  $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
  $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
  const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;
@@ -58,7 +59,8 @@ if(typeof document!=='undefined'){
  }
  function act(fn){try{if(state.day!==dayKey())state=fresh();else if(storageOK)state=load();const draft=JSON.parse(JSON.stringify(state)),msg=fn(draft);assertState(draft);state=draft;save();render();status(msg||'Equipos actualizados.');}catch(e){render();status(e.message,true);}}
  for(let room=0;room<2;room++){
- $('new'+room).addEventListener('click',()=>{const selected=[Number($('mp'+room).value),Number($('me'+room).value)];act(s=>{nextRoom(s,room,s.manual?selected:undefined);return 'Charla '+(room+1)+' preparada.';});});
+ $('mp'+room).addEventListener('change',()=>{const p=Number($('mp'+room).value),e=Number($('me'+room).value);fillSelect('me'+room,freeFor(state,room).filter(i=>i!==p),e);});
+ $('new'+room).addEventListener('click',()=>{const selected=[Number($('mp'+room).value),Number($('me'+room).value)];act(s=>{nextRoom(s,room,s.manual?selected:undefined);return 'Charla '+(room+1)+' preparada.'+(reduced(s)?' La otra charla queda libre.':'');});});
  $('release'+room).addEventListener('click',()=>act(s=>release(s,room)));
  }
  $('manual').addEventListener('change',()=>act(s=>{s.manual=$('manual').checked;}));

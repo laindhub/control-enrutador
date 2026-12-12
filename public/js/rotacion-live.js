@@ -139,6 +139,62 @@ let statsMode='day';
   const ticks=[...new Set([0,Math.floor(max/2),max])];
   $('statsAxis').replaceChildren(...ticks.map(n=>el('span',String(n))));
  }
+
+const timelineIcons={
+ talk:['M3 4h18v12H3z','M12 16v4','M8 20h8'],
+ present:['M4 4h16v12H4z','M8 20h8','M12 16v4'],
+ route:['M5 5h4v4H5z','M15 15h4v4h-4z','M9 7h6a2 2 0 0 1 2 2v6','M7 9v6a2 2 0 0 0 2 2h6'],
+ handoff:['M3 7h17','m16 3 4 4-4 4','M21 17H4','m8 13-4 4 4 4'],
+ arrival:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','M19 8v6','M16 11h6','M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8'],
+ departure:['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2','M16 11h6','M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8'],
+ meal:['M3 2v7a3 3 0 0 0 6 0V2','M6 2v20','M18 2c-3 3-4 6-4 10h5','M19 2v20'],
+ return:['M9 10H3V4','M3 10l4-4a8 8 0 1 1-1 12'],
+ release:['M5 5h14v14H5z','m9 9 6 6','m15 9-6 6'],
+ start:['M12 3v4','M12 17v4','M3 12h4','M17 12h4','M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6'],
+ arrow:['M4 12h16','m14 6 6 6-6 6'],
+ other:['M3 12a9 9 0 1 0 3-6.7','M3 4v6h6','M12 7v5l3 2']
+};
+function historyIcon(kind){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [key,val] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,val);
+ for(const d of timelineIcons[kind]||timelineIcons.other){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path);}
+ return svg;
+}
+function describeHistory(msg){
+ let m;
+ const roomColor=room=>room==='1'?'blue':'orange';
+ if((m=/^Charla ([12]) · #(\d+): (.+) presenta · (.+) enruta$/.exec(msg)))return {kind:'talk',color:roomColor(m[1]),tag:'Charla '+m[1]+' · #'+m[2],title:'Nueva charla',roles:[m[3],m[4]]};
+ if((m=/^Charla ([12]) · #(\d+) · Relevo: (.+)$/.exec(msg))){
+  const changes=m[3].split(' · ').map(part=>/^(Presentación|Enrutamiento): (.+) → (.+)$/.exec(part));
+  return {kind:'handoff',color:roomColor(m[1]),tag:'Charla '+m[1]+' · #'+m[2],title:'Relevo de equipo',changes:changes.every(Boolean)?changes.map(x=>x.slice(1)):null,detail:changes.every(Boolean)?'':m[3]};
+ }
+ if((m=/^(.+?) llegó al salón\.(.*)$/.exec(msg)))return {kind:'arrival',tag:'Ingreso',title:m[1]+' llegó al salón',detail:m[2].trim()};
+ if((m=/^(.+?) salió del salón\.(.*)$/.exec(msg)))return {kind:'departure',tag:'Salida',title:m[1]+' salió del salón',detail:m[2].trim()};
+ if((m=/^(.+?) salió a comer\.(.*)$/.exec(msg)))return {kind:'meal',tag:'Pausa',title:m[1]+' salió a comer',detail:m[2].trim()};
+ if((m=/^(.+?) volvió al salón y queda disponible\.(.*)$/.exec(msg)))return {kind:'return',tag:'Regreso',title:m[1]+' volvió al salón',detail:('Disponible para trabajar. '+m[2]).trim()};
+ if((m=/^Charla ([12]) liberada(.*)$/.exec(msg)))return {kind:'release',color:roomColor(m[1]),tag:'Charla '+m[1],title:'Charla liberada',detail:msg};
+ if((m=/^(Inicio de hoy|Inicio manual): (.+)$/.exec(msg)))return {kind:'start',tag:'Inicio',title:'Inicio de jornada',detail:m[2]};
+ return {kind:'other',tag:'Actividad',title:msg};
+}
+function renderHistory(){
+ const host=$('history'),count=$('historyCount'),events=state.history;
+ if(count)count.textContent=events.length+' '+(events.length===1?'movimiento':'movimientos')+' · más recientes primero';
+ if(!events.length){const empty=el('div','');empty.className='timeline-empty';empty.append(historyIcon('other'),el('span','Todavía no se registraron movimientos.'));host.replaceChildren(empty);return;}
+ host.replaceChildren(...events.map(ev=>{
+  const info=describeHistory(ev.msg),item=el('div','');item.className='timeline-item '+info.kind+(info.color?' '+info.color:'');item.setAttribute('role','listitem');
+  const marker=el('div','');marker.className='timeline-marker';marker.append(historyIcon(info.kind));
+  const card=el('div','');card.className='timeline-card';
+  const head=el('div','');head.className='timeline-card-head';
+  const tag=el('span',info.tag);tag.className='timeline-tag';
+  const time=el('time',new Date(ev.at).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'}));time.className='timeline-time';time.setAttribute('datetime',ev.at);head.append(tag,time);
+  const title=el('div',info.title);title.className='timeline-title';card.append(head,title);
+  if(info.roles){const roles=el('div','');roles.className='timeline-roles';info.roles.forEach((person,i)=>{const role=el('div','');role.className='timeline-role';const words=el('div','');words.append(el('small',i?'Enrutador':'Presentador'),el('strong',person));role.append(historyIcon(i?'route':'present'),words);roles.append(role);});card.append(roles);}
+  if(info.changes)for(const [role,from,to] of info.changes){const change=el('div','');change.className='timeline-handoff';const label=el('span',role);label.className='handoff-role';const previous=el('span',from);previous.className='handoff-from';change.append(label,previous,historyIcon('arrow'),el('strong',to));card.append(change);}
+  if(info.detail){const detail=el('p',info.detail);detail.className='timeline-detail';card.append(detail);}
+  item.append(marker,card);return item;
+ }));
+}
+
  function render(){
  $('date').textContent=new Intl.DateTimeFormat('es-AR',{timeZone:ZONE,weekday:'long',day:'numeric',month:'long'}).format(new Date());
  $('attendanceNote').textContent=state.present.length+' de 5 presentes · '+active(state).length+' disponibles para trabajar';
@@ -154,7 +210,7 @@ let statsMode='day';
  const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;
  renderStats();
  if(currentEdit)updateCurrentEditor();
- $('history').replaceChildren(...(state.history.length?state.history.map(ev=>{const row=el('div','');row.className='event';row.append(el('span',ev.msg),el('time',new Date(ev.at).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'})));return row;}):[el('p','Todavía no se registraron charlas.')]));
+ renderHistory();
  renderSync();
  }
 

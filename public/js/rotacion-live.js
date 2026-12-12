@@ -10,7 +10,7 @@ function record(day){
  try{const raw=getRaw(PREFIX+day);if(raw){const r=JSON.parse(raw);migrate(r.state);if(!Array.isArray(r.queue)||!Number.isInteger(r.revision))throw Error('cache');memory.set(day,r);return r;}}catch{storageOK=false;}
  if(memory.has(day))return memory.get(day);
  let state=fresh(day),legacy=false;
- try{const raw=getRaw(LEGACY);if(raw){const v=JSON.parse(raw);if(v.day===day){state=migrate(v);legacy=v.history.length>0||v.rooms.some(r=>r.n>0)||v.meal!==null||v.present.length!==5;}}}catch{}
+ try{const raw=getRaw(LEGACY);if(raw){const v=JSON.parse(raw);if(v.day===day){state=migrate(v);legacy=v.history.length>0||v.rooms.some(r=>r.n>0)||v.meal!==null||JSON.stringify(v.present)!==JSON.stringify(fresh(day).present)||v.manual!==fresh(day).manual;}}}catch{}
  const r={state,revision:0,queue:legacy?[{id:uid(),action:{type:'seed'},seed:clone(state)}]:[],conflict:null};
  store(day,r);return r;
 }

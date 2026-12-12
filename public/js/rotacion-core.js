@@ -27,7 +27,7 @@ function historyTalks(s){
 }
 function lastTalk(s){return historyTalks(s)[0]??(s.lastPair&&[0,1].includes(s.lastRoom)?{room:s.lastRoom,pair:s.lastPair}:null);}
 function nextRoomIndex(s){const last=lastTalk(s);return last?1-last.room:0;}
-function canStart(s,room){if(freeFor(s,room).length<2)return false;return !reduced(s)||nextRoomIndex(s)===null||nextRoomIndex(s)===room;}
+function canStart(s,room){if(freeFor(s,room).length<2)return false;return active(s).length>=3||nextRoomIndex(s)===room;}
 function roleStep(s,last){
  const free=active(s);
  if(free.length<2)return [];
@@ -59,8 +59,14 @@ function suggestion(s,room){
  if(reduced(s)){
   const target=nextRoomIndex(s);let next=roleStep(s,anchorPair(s));
   if(active(s).length===3&&target!==null){const other=s.rooms[1-target].pair;if(other.length===2){const common=next.filter(i=>other.includes(i));if(common.length!==1||common.some(i=>next.indexOf(i)===other.indexOf(i)))next=roleStep(s,other);}}
-  // Each room has a different forecast: the next room and the turn after it.
-  return target!==null&&target!==room&&next.length===2?roleStep(s,next):next;
+  // Keep the staggered forecast, but allow either room to start when three are available.
+  let proposed=target!==null&&target!==room&&next.length===2?roleStep(s,next):next;
+  const other=s.rooms[1-room].pair;
+  if(active(s).length===3&&other.length===2){
+   const shared=proposed.filter(i=>other.includes(i));
+   if(shared.length!==1||shared.some(i=>proposed.indexOf(i)===other.indexOf(i)))proposed=roleStep(s,other);
+  }
+  return proposed;
  }
  if(r.n===0&&s.history.length===0&&r.pair.length===2)return r.pair.slice();
  for(const p of free)for(const e of free){if(p===e)continue;if(r.pair.length===2&&available.length&&!available.includes(p)&&!available.includes(e))continue;
@@ -71,7 +77,7 @@ function suggestion(s,room){
 }
 function nextRoom(s,room,pair=suggestion(s,room)){
  const free=freeFor(s,room);
- if(!canStart(s,room))throw Error('Primero prepará la charla de la otra sala.');
+ if(!canStart(s,room))throw Error(active(s).length<2?'No hay dos personas disponibles.':'Con dos personas, primero prepará la charla de la otra sala.');
  if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||!pair.every(i=>free.includes(i)))throw Error('Elegí dos personas disponibles y distintas.');
  const other=s.rooms[1-room],r=s.rooms[room];
  if(reduced(s)&&other.pair.length){

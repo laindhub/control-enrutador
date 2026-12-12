@@ -1,4 +1,4 @@
-import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,migrate,validate,apply} from './rotacion-core.js?v=stagger-2';
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,balanceCounts,migrate,validate,apply} from './rotacion-core.js?v=balance-3';
 const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
@@ -93,6 +93,14 @@ async function loop(){
  function el(tag,txt){const n=document.createElement(tag);n.textContent=txt;return n;}
  function status(msg,error=false){$('status').textContent=msg;$('status').classList.toggle('error',error);}
  function fillSelect(id,ids,value){const field=$(id);field.replaceChildren(...ids.map(i=>{const o=el('option',PEOPLE[i]);o.value=String(i);return o;}));if(ids.includes(value))field.value=String(value);field.disabled=ids.length===0;}
+let statsMode='day';
+ function renderStats(){
+  const phase=statsMode==='phase';
+  const switcher=$('statsMode'),detail=$('balanceNote');
+  if(switcher){switcher.textContent=phase?'Ver todo el día':'Ver tramo actual';switcher.setAttribute('aria-pressed',String(phase));}
+  if(detail)detail.textContent=state.balanceSince?'El reparto se equilibra desde el último cambio de equipo ('+new Date(state.balanceSince).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'})+'). El historial diario no se reinicia.':'El reparto se equilibra desde el inicio del día.';
+  $('stats').replaceChildren(...PEOPLE.map((name,i)=>{const tr=el('tr','');const c=phase?balanceCounts(state,i):state.counts[i];[name,c[0],c[1],c[0]+c[1]].forEach(v=>tr.append(el('td',String(v))));return tr;}));
+ }
  function render(){
  $('date').textContent=new Intl.DateTimeFormat('es-AR',{timeZone:ZONE,weekday:'long',day:'numeric',month:'long'}).format(new Date());
  $('attendanceNote').textContent=state.present.length+' de 5 presentes · '+active(state).length+' disponibles para trabajar';
@@ -108,7 +116,7 @@ async function loop(){
  $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
  $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
  const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;
- $('stats').replaceChildren(...PEOPLE.map((name,i)=>{const tr=el('tr','');const c=state.counts[i];[name,c[0],c[1],c[0]+c[1]].forEach(v=>tr.append(el('td',String(v))));return tr;}));
+ renderStats();
  $('history').replaceChildren(...(state.history.length?state.history.map(ev=>{const row=el('div','');row.className='event';row.append(el('span',ev.msg),el('time',new Date(ev.at).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'})));return row;}):[el('p','Todavía no se registraron charlas.')]));
  renderSync();
  }
@@ -132,4 +140,5 @@ window.addEventListener('storage',e=>{if(e.key?.startsWith(PREFIX)){updateCurren
 window.addEventListener('online',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCurrent();kick();}});
 setInterval(()=>{if(dayKey()!==lastDay){updateCurrent(true);kick();}},15000);
+$('statsMode')?.addEventListener('click',()=>{statsMode=statsMode==='day'?'phase':'day';renderStats();});
 render();void loop();

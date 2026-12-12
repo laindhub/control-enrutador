@@ -189,4 +189,22 @@ window.addEventListener('online',()=>{kick();void flush(dayKey()).then(()=>updat
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCurrent();kick();}});
 setInterval(()=>{if(dayKey()!==lastDay){updateCurrent(true);kick();}},15000);
 $('statsMode')?.addEventListener('click',()=>{statsMode=statsMode==='day'?'phase':'day';renderStats();});
+
+const screens={charlas:'Rotación de charlas',equipo:'Equipo presente',reparto:'Reparto de hoy',historial:'Historial'};
+let visibleScreen=null;
+function showScreen(){
+ const key=location.hash.slice(1),screen=Object.hasOwn(screens,key)?key:'charlas';
+ if(visibleScreen===screen)return;
+ visibleScreen=screen;
+ for(const name of Object.keys(screens)){
+  const panel=$('screen-'+name),link=document.querySelector('[data-screen="'+name+'"]');
+  if(panel)panel.hidden=name!==screen;
+  if(link){if(name===screen)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
+ }
+ const title=$('screenTitle');if(title)title.textContent=screens[screen];
+ const main=document.querySelector('main');if(main)main.scrollTop=0;
+}
+window.addEventListener('hashchange',showScreen);
+showScreen();
+
 render();void loop();

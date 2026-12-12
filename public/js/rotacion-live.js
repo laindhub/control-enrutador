@@ -109,7 +109,7 @@ let statsMode='day';
  state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).textContent=r.pair.length?(r.n?'Charla #'+r.n+(reduced(state)&&nextRoomIndex(state)===room?' · anterior':''):'Equipo preparado'):(reduced(state)&&nextRoomIndex(state)===room?'Próxima sala':'Sin equipo activo');
  for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
  const p=Number($('mp'+room).value),e=Number($('me'+room).value);if(free.length<2||!free.includes(p)||!free.includes(e)||p===e)closeEditor(room);const proposed=editing[room]?[p,e]:next;fillSelect('mp'+room,free,proposed[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),proposed[1]);$('nextP'+room).textContent=PEOPLE[next[0]]||'—';$('nextE'+room).textContent=PEOPLE[next[1]]||'—';const ready=canStart(state,room),later=reduced(state)&&nextRoomIndex(state)!==null&&nextRoomIndex(state)!==room;$('nextLabel'+room).textContent=later?'Turno siguiente · previsión':'Próxima charla · automática';$('new'+room).disabled=!ready;$('edit'+room).disabled=!ready;if(!ready)closeEditor(room);$('release'+room).disabled=!r.pair.length;renderEditor(room);});
- $('both').disabled=active(state).length<4;$('both').hidden=active(state).length<4;
+
  const f=floaters(state),paused=state.meal!==null;
  $('floater').textContent=f.length?f.map(i=>PEOPLE[i]).join(' · '):reduced(state)?'Todos asignados':'Sin rotativo';
  $('floatNote').textContent=reduced(state)?(state.mealReverse?'Rotación inversa: el enrutador pasa a presentar.':'Rotación normal: el presentador pasa a enrutar.')+(active(state).length===3?' Las salas se escalonan y conservan su equipo anterior hasta su siguiente turno o liberación.':' Con dos personas solo se puede cubrir una charla por vez.'):paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
@@ -129,7 +129,7 @@ for(let room=0;room<2;room++){
 }
 
 $('preset').addEventListener('click',()=>{if(confirm('¿Preparar el inicio con Thomas, Renzo y Nahuel? Se liberan las charlas actuales, pero se conserva el historial.'))act({type:'preset'});});
-$('both').addEventListener('click',()=>act({type:'both'}));
+
 $('meal').addEventListener('click',()=>act({type:'meal',person:Number($('mealPerson').value)}));
 $('back').addEventListener('click',()=>act({type:'back'}));
 $('reset').addEventListener('click',()=>{if(confirm('¿Reiniciar equipos, pausas y registro de hoy para todos los dispositivos?'))act({type:'reset'});});

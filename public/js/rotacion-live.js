@@ -1,0 +1,131 @@
+import {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,migrate,validate,apply} from './rotacion-core.js';
+const $=id=>document.getElementById(id),PREFIX='masduenos.rotation.live.',LEGACY='masduenos.rotation.v1';
+const clone=x=>JSON.parse(JSON.stringify(x));
+const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2)+'_'+Math.random().toString(36).slice(2);
+let storageOK=true,csrf='',network='connecting',errorText='',busy=false,retryDelay=1000,lastDay=dayKey(),wake;
+const memory=new Map();
+function getRaw(key){try{return localStorage.getItem(key);}catch{storageOK=false;return null;}}
+function store(day,r){memory.set(day,r);try{localStorage.setItem(PREFIX+day,JSON.stringify(r));storageOK=true;}catch{storageOK=false;}}
+function record(day){
+ try{const raw=getRaw(PREFIX+day);if(raw){const r=JSON.parse(raw);migrate(r.state);if(!Array.isArray(r.queue)||!Number.isInteger(r.revision))throw Error('cache');memory.set(day,r);return r;}}catch{storageOK=false;}
+ if(memory.has(day))return memory.get(day);
+ let state=fresh(day),legacy=false;
+ try{const raw=getRaw(LEGACY);if(raw){const v=JSON.parse(raw);if(v.day===day){state=migrate(v);legacy=v.history.length>0||v.rooms.some(r=>r.n>0)||v.meal!==null||v.present.length!==5;}}}catch{}
+ const r={state,revision:0,queue:legacy?[{id:uid(),action:{type:'seed'},seed:clone(state)}]:[],conflict:null};
+ store(day,r);return r;
+}
+let current=record(lastDay),state=current.state;
+function updateCurrent(force=false){const day=dayKey(),next=record(day),changed=force||day!==lastDay||JSON.stringify(current.state)!==JSON.stringify(next.state);lastDay=day;current=next;state=next.state;if(changed)render();else renderSync();}
+function locked(name,fn){return navigator.locks?.request?navigator.locks.request(name,fn):Promise.resolve().then(fn);}
+function localLock(day,fn){return locked(PREFIX+'local.'+day,fn);}
+function renderSync(){
+ const queued=current.queue.length,conflict=current.conflict;
+ let previous=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(PREFIX)&&/^\d{4}-\d{2}-\d{2}$/.test(k.slice(PREFIX.length))&&k!==PREFIX+lastDay){const r=JSON.parse(localStorage.getItem(k));previous+=r.queue?.length||0;}}}catch{}
+ $('syncText').textContent=conflict?'Conflicto de cambios · requiere revisión':network==='auth'?'Iniciá sesión para sincronizar':queued?queued+' cambio'+(queued===1?'':'s')+' pendiente'+(queued===1?'':'s')+' · guardado localmente':network==='online'?'Sincronizado con el servidor':network==='connecting'?'Conectando con el servidor…':'Sin conexión · modo local';
+ if(!storageOK)$('syncText').textContent+=' · almacenamiento local no disponible';
+ if(previous)$('syncText').textContent+=' · '+previous+' pendiente(s) de otros días';
+ $('syncText').dataset.mode=conflict||network==='auth'||!storageOK?'error':queued||network!=='online'?'pending':'online';
+ $('syncLogin').hidden=network!=='auth';
+ $('syncConflict').hidden=!conflict;
+ $('syncConflictText').textContent=conflict?conflict.message:'';
+ $('syncReapply').hidden=!conflict||current.queue.some(q=>q.action.type==='seed');
+ $('storage').textContent=storageOK?'Copia local activa · servidor central MySQL':'Sin copia local persistente';
+}
+function actionPair(room){return state.manual?[Number($('mp'+room).value),Number($('me'+room).value)]:null;}
+async function act(action){
+ const day=dayKey();
+ try{await localLock(day,()=>{const r=record(day);if(r.conflict)throw Error('Resolvé primero los cambios pendientes.');const draft=clone(r.state),msg=apply(draft,action);r.queue.push({id:uid(),action:clone(action)});r.state=draft;store(day,r);status(msg);});updateCurrent(true);kick();void flush(day).then(()=>updateCurrent()).catch(e=>{if(network!=='auth')network='offline';updateCurrent();});}
+ catch(e){updateCurrent(true);status(e.message,true);}
+}
+async function request(day,{method='GET',since,wait=false,body}={}){
+ const query=new URLSearchParams({day});if(since!==undefined)query.set('since',String(since));if(wait)query.set('wait','1');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),wait?16000:9000);
+ try{const res=await fetch('/api/rotacion?'+query,{method,credentials:'same-origin',cache:'no-store',headers:method==='POST'?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{Accept:'application/json'},body:body?JSON.stringify(body):undefined,signal:controller.signal});let data;try{data=await res.json();}catch{throw Error('Servidor no disponible');}if(res.status===401){network='auth';throw Error(data.error);}if(res.status===403){csrf='';network='auth';throw Error(data.error);}if(!res.ok&&![409,422].includes(res.status))throw Error(data.error||'Servidor no disponible');if(data.csrf)csrf=data.csrf;network='online';errorText='';return {status:res.status,...data};}finally{clearTimeout(timer);}
+}
+function optimistic(server,queue){let s=clone(server);for(const q of queue){if(q.action.type==='seed')s=clone(q.seed);else apply(s,q.action);}return s;}
+async function markConflict(day,snapshot,message){await localLock(day,()=>{const r=record(day);r.conflict={revision:snapshot.revision,state:snapshot.state,message};store(day,r);});}
+async function flush(day){
+ return locked(PREFIX+'sync.'+day,async()=>{
+  let r=record(day);if(r.conflict)return;
+  // Always read once after startup or reconnect, to refresh CSRF and discover remote state.
+  if(!csrf||!r.queue.length){
+   const remote=await request(day);
+   await localLock(day,()=>{const latest=record(day);if(!latest.queue.length&&!latest.conflict&&remote.state&&remote.revision>=latest.revision){latest.state=migrate(remote.state);latest.revision=remote.revision;store(day,latest);}});r=record(day);
+  }
+  while(r.queue.length&&!r.conflict){
+   const q=r.queue[0],expected=r.revision;
+   const result=await request(day,{method:'POST',body:{day,id:q.id,expected,action:q.action,seed:q.seed}});
+   if(result.status===409){await markConflict(day,result,'Otro dispositivo cambió la organización. Revisá antes de aplicar tus cambios pendientes.');break;}
+   if(result.status===422){const remote=await request(day);await markConflict(day,remote,result.error||'El cambio ya no es válido.');break;}
+   await localLock(day,()=>{const latest=record(day);if(latest.queue[0]?.id!==q.id)return;latest.queue.shift();latest.revision=result.revision;try{latest.state=optimistic(migrate(result.state),latest.queue);}catch(e){latest.conflict={state:result.state,revision:result.revision,message:'Un cambio pendiente dejó de ser válido: '+e.message};}store(day,latest);});r=record(day);
+  }
+ });
+}
+async function resolveConflict(reapply){
+ const day=dayKey();try{await localLock(day,()=>{const r=record(day),c=r.conflict;if(!c)return;const server=c.state||fresh(day);
+ // Preserve a separate backup of the local branch before any resolution.
+ try{localStorage.setItem(PREFIX+'backup.'+day+'.'+uid(),JSON.stringify(r));}catch{}
+ if(reapply){if(r.queue.some(q=>q.action.type==='seed'))throw Error('El historial inicial no puede fusionarse automáticamente.');r.state=optimistic(server,r.queue);r.queue=r.queue.map(q=>({...q,id:uid()}));}else{r.queue=[];r.state=clone(server);}
+ r.revision=c.revision;r.conflict=null;store(day,r);});updateCurrent(true);kick();}catch(e){status(e.message,true);}
+}
+function pendingDays(){const days=new Set([dayKey()]);try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(PREFIX)){const day=k.slice(PREFIX.length);if(/^\d{4}-\d{2}-\d{2}$/.test(day)&&record(day).queue.length&&!record(day).conflict)days.add(day);}}}catch{}return [...days];}
+function kick(){if(wake){const fn=wake;wake=null;fn();}}
+function delay(ms){return new Promise(resolve=>{const t=setTimeout(()=>{wake=null;resolve();},ms);wake=()=>{clearTimeout(t);resolve();};});}
+async function loop(){
+ if(busy)return;busy=true;
+ while(true){
+  try{
+   for(const day of pendingDays())await flush(day);
+   retryDelay=1000;updateCurrent();
+   const day=dayKey(),r=record(day);
+   // Long polling wakes immediately on a committed mutation; timeout also covers proxy/worker failures.
+   if(r.conflict){await delay(2500);continue;}
+   if(r.queue.length){await delay(100);continue;}
+   const remote=await request(day,{since:r.revision,wait:true});
+   await localLock(day,()=>{const latest=record(day);if(!latest.queue.length&&!latest.conflict&&remote.state&&remote.revision>=latest.revision){latest.state=migrate(remote.state);latest.revision=remote.revision;store(day,latest);}});
+   updateCurrent();
+  }catch(e){if(network!=='auth')network='offline';errorText=e.message;updateCurrent();await delay(network==='auth'?5000:retryDelay);retryDelay=Math.min(30000,retryDelay*2);}
+ }
+}
+ function el(tag,txt){const n=document.createElement(tag);n.textContent=txt;return n;}
+ function status(msg,error=false){$('status').textContent=msg;$('status').classList.toggle('error',error);}
+ function fillSelect(id,ids,value){const field=$(id);field.replaceChildren(...ids.map(i=>{const o=el('option',PEOPLE[i]);o.value=String(i);return o;}));if(ids.includes(value))field.value=String(value);field.disabled=ids.length===0;}
+ function render(){
+ $('date').textContent=new Intl.DateTimeFormat('es-AR',{timeZone:ZONE,weekday:'long',day:'numeric',month:'long'}).format(new Date());
+ $('attendanceNote').textContent=state.present.length+' de 5 presentes · '+active(state).length+' disponibles para trabajar';
+ $('manual').checked=state.manual;
+ $('attendance').replaceChildren(...PEOPLE.map((name,i)=>{const label=el('label','');const present=state.present.includes(i);label.className='person-toggle'+(present?' active':'');const input=el('input','');input.type='checkbox';input.checked=present;input.addEventListener('change',()=>act({type:'presence',person:i,on:input.checked}));label.append(input,el('span',name));return label;}));
+ state.rooms.forEach((r,room)=>{const free=freeFor(state,room),next=suggestion(state,room);$('round'+room).textContent=r.pair.length?(r.n?'Charla #'+r.n:'Equipo preparado'):(reduced(state)&&state.rooms[1-room].pair.length?'Disponible para la próxima charla':'Sin equipo activo');
+ for(let role=0;role<2;role++){const i=r.pair[role];$('p'+room+role).textContent=i===undefined?'—':PEOPLE[i];$('av'+room+role).textContent=i===undefined?'–':PEOPLE[i][0];}
+ $('manual'+room).hidden=!state.manual;fillSelect('mp'+room,free,next[0]);fillSelect('me'+room,free.filter(i=>i!==Number($('mp'+room).value)),next[1]);$('new'+room).disabled=free.length<2;$('release'+room).disabled=!r.pair.length;});
+ $('both').disabled=state.manual||active(state).length<4;$('both').hidden=state.manual;
+ const f=floaters(state),paused=state.meal!==null;
+ $('floater').textContent=f.length?f.map(i=>PEOPLE[i]).join(' · '):'Sin rotativo';
+ $('floatNote').textContent=reduced(state)?(state.mealReverse?'Rotación inversa: el enrutador pasa a presentar.':'Rotación normal: el presentador pasa a enrutar.')+' Al preparar una charla se libera la otra.':paused?'Pausa activa · verificá la cobertura.':'Disponible para alternar entre ambos equipos.';
+ $('mealNote').textContent=paused?PEOPLE[state.meal]+' está comiendo.':'Seleccioná quién se retira temporalmente.';
+ $('mealPerson').hidden=paused;$('meal').hidden=paused;$('back').hidden=!paused;
+ const prev=Number($('mealPerson').value);fillSelect('mealPerson',active(state),prev);$('meal').disabled=!active(state).length;
+ $('stats').replaceChildren(...PEOPLE.map((name,i)=>{const tr=el('tr','');const c=state.counts[i];[name,c[0],c[1],c[0]+c[1]].forEach(v=>tr.append(el('td',String(v))));return tr;}));
+ $('history').replaceChildren(...(state.history.length?state.history.map(ev=>{const row=el('div','');row.className='event';row.append(el('span',ev.msg),el('time',new Date(ev.at).toLocaleTimeString('es-AR',{timeZone:ZONE,hour:'2-digit',minute:'2-digit'})));return row;}):[el('p','Todavía no se registraron charlas.')]));
+ renderSync();
+ }
+
+for(let room=0;room<2;room++){
+ $('mp'+room).addEventListener('change',()=>{const p=Number($('mp'+room).value),e=Number($('me'+room).value);fillSelect('me'+room,freeFor(state,room).filter(i=>i!==p),e);});
+ $('new'+room).addEventListener('click',()=>act({type:'new',room,pair:actionPair(room)}));
+ $('release'+room).addEventListener('click',()=>act({type:'release',room}));
+}
+$('manual').addEventListener('change',()=>act({type:'manual',on:$('manual').checked}));
+$('preset').addEventListener('click',()=>{if(confirm('¿Preparar el inicio con Thomas, Renzo y Nahuel? Se liberan las charlas actuales, pero se conserva el historial.'))act({type:'preset'});});
+$('both').addEventListener('click',()=>act({type:'both'}));
+$('meal').addEventListener('click',()=>act({type:'meal',person:Number($('mealPerson').value)}));
+$('back').addEventListener('click',()=>act({type:'back'}));
+$('reset').addEventListener('click',()=>{if(confirm('¿Reiniciar equipos, pausas y registro de hoy para todos los dispositivos?'))act({type:'reset'});});
+$('syncRetry').addEventListener('click',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
+$('syncUseServer').addEventListener('click',()=>{if(confirm('¿Usar la versión del servidor? Tus cambios pendientes quedarán en una copia local de respaldo.'))resolveConflict(false);});
+$('syncReapply').addEventListener('click',()=>{if(confirm('¿Reaplicar los cambios pendientes sobre la organización del servidor? Verificá que no se hayan registrado ya desde otro dispositivo.'))resolveConflict(true);});
+window.addEventListener('storage',e=>{if(e.key?.startsWith(PREFIX)){updateCurrent();kick();}});
+window.addEventListener('online',()=>{kick();void flush(dayKey()).then(()=>updateCurrent()).catch(()=>{});});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCurrent();kick();}});
+setInterval(()=>{if(dayKey()!==lastDay){updateCurrent(true);kick();}},15000);
+render();void loop();

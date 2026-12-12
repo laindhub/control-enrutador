@@ -93,17 +93,21 @@ function nextRoom(s,room,pair=suggestion(s,room)){
  assertState(s);
 }
 // A handoff changes the current assignment, not the talk's identity or launch order.
+function activeEditPlan(s,room,pair){
+ const r=s.rooms[room],other=s.rooms[1-room].pair,free=active(s);
+ if(r.pair.length!==2||!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||!pair.every(i=>free.includes(i)))return null;
+ const compatible=q=>{const shared=pair.filter(i=>q.includes(i));return shared.length<=1&&!shared.some(i=>pair.indexOf(i)===q.indexOf(i));};
+ if(compatible(other)&& (reduced(s)||pair.every((i,role)=>!other.includes(i)||r.pair[role]===i)))return {pair:pair.slice(),other:other.slice()};
+ if(free.length!==3||other.length!==2)return null;
+ // Keep the other room staffed, preserving its presenter and existing roles whenever possible.
+ const choices=[];
+ for(const p of free)for(const e of free){if(p===e||!compatible([p,e]))continue;choices.push([p,e]);}
+ choices.sort((a,b)=>(Number(a[0]!==other[0])+Number(a[1]!==other[1]))-(Number(b[0]!==other[0])+Number(b[1]!==other[1]))||Number(a[0]!==other[0])-Number(b[0]!==other[0])||a[0]-b[0]||a[1]-b[1]);
+ return choices.length?{pair:pair.slice(),other:choices[0]}:null;
+}
 function activeEditPairs(s,room){
- const r=s.rooms[room],other=s.rooms[1-room].pair;
- if(r.pair.length!==2)return [];
  const free=active(s),pairs=[];
- for(const p of free)for(const e of free){
-  if(p===e)continue;
-  const pair=[p,e],shared=pair.filter(i=>other.includes(i));
-  if(shared.length>1||shared.some(i=>pair.indexOf(i)===other.indexOf(i)))continue;
-  if(!reduced(s)&&shared.some(i=>r.pair[pair.indexOf(i)]!==i))continue;
-  pairs.push(pair);
- }
+ for(const p of free)for(const e of free)if(activeEditPlan(s,room,[p,e]))pairs.push([p,e]);
  return pairs;
 }
 function creditedRole(s,room,n,role){
@@ -120,10 +124,8 @@ function creditedRole(s,room,n,role){
  }
  return null;
 }
-function editActive(s,room,pair,expected){
+function applyHandoff(s,room,pair){
  const r=s.rooms[room];
- if(!expected||expected.n!==r.n||!Array.isArray(expected.pair)||expected.pair.join(',')!==r.pair.join(','))throw Error('La charla activa cambió. Volvé a abrir la edición.');
- if(!Array.isArray(pair)||pair.length!==2||!activeEditPairs(s,room).some(p=>p[0]===pair[0]&&p[1]===pair[1]))throw Error('Elegí un equipo disponible, sin conflictos con la otra charla.');
  const previous=r.pair.slice(),changes=[],credits=[];
  for(let role=0;role<2;role++){
   if(previous[role]===pair[role])continue;
@@ -144,8 +146,18 @@ function editActive(s,room,pair,expected){
  if(lastTalk(s)?.room===room){s.lastPair=pair.slice();s.lastRoom=room;}
  note(s,'Charla '+(room+1)+' · #'+r.n+' · Relevo: '+changes.join(' · '));
  s.history[0].activeEdit={room,n:r.n,credits};
- assertState(s);
  return 'Equipo actual de Charla '+(room+1)+' actualizado.';
+}
+function editActive(s,room,pair,expected){
+ const r=s.rooms[room],other=s.rooms[1-room];
+ if(!expected||expected.n!==r.n||!Array.isArray(expected.pair)||expected.pair.join(',')!==r.pair.join(','))throw Error('La charla activa cambió. Volvé a abrir la edición.');
+ const plan=activeEditPlan(s,room,pair);
+ if(!plan)throw Error('Elegí dos integrantes disponibles, sin conflictos con la otra charla.');
+ const adjusts=plan.other.join(',')!==other.pair.join(',');
+ if(adjusts&&(!expected.other||expected.other.n!==other.n||expected.other.pair?.join(',')!==other.pair.join(',')||expected.other.next?.join(',')!==plan.other.join(',')))throw Error('Revisá y confirmá el ajuste de la otra charla antes de guardar.');
+ if(adjusts)applyHandoff(s,1-room,plan.other);
+ const msg=applyHandoff(s,room,plan.pair);
+ assertState(s);return msg+(adjusts?' También se ajustó Charla '+(2-room)+'.':'');
 }
 function release(s,room){s.rooms[room].pair=[];note(s,'Charla '+(room+1)+' liberada.');}
 function coverOrRelease(s,i){
@@ -244,4 +256,4 @@ function apply(s,a){
  }
  validate(s);return msg||'Equipos actualizados.';
 }
-export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,historyTalks,balanceCounts,activeEditPairs,migrate,validate,apply};
+export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,mealPeople,canMeal,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,historyTalks,balanceCounts,activeEditPairs,activeEditPlan,migrate,validate,apply};

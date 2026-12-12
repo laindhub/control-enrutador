@@ -1,4 +1,5 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { EventEmitter } from 'node:events';
 import { pool, withTransaction } from '../db.js';
 import { dayKey, fresh, migrate, validate, apply } from '../../public/js/rotacion-core.js';
@@ -18,14 +19,14 @@ async function read(day){const [rows]=await pool.execute('SELECT revision,payloa
 function waitFor(day,req,res){return new Promise(resolve=>{const done=()=>{clearTimeout(timer);events.off(day,done);res.off('close',done);resolve();};const timer=setTimeout(done,10000);events.once(day,done);res.once('close',done);});}
 export function createRotationRouter(){
  const router=express.Router();
- router.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');if(!req.session?.user||req.session.user.role==='demo')return res.status(401).json({error:'Iniciá sesión con tu cuenta del salón para sincronizar.'});next();});
+ router.use((req,res,next)=>{res.setHeader('Cache-Control','no-store');const site=req.get('sec-fetch-site');if(site==='cross-site'||site==='same-site')return res.status(403).json({error:'Abrí Rotación desde su propia página.'});next();});
  router.get('/',async(req,res)=>{
   const day=req.query.day||dayKey();if(!validDay(day))return res.status(400).json({error:'Fecha inválida.'});
-  try{await ensureSchema();let snapshot=await read(day);if(req.query.wait==='1'&&String(snapshot.revision)===req.query.since){await waitFor(day,req,res);if(res.destroyed)return;snapshot=await read(day);}res.json({...snapshot,csrf:req.session.csrfToken});}catch(e){console.error('Rotation read:',e.code||e.message);if(!res.headersSent&&!res.destroyed)res.status(503).json({error:'Base de datos no disponible. Reintentá.'});}
+  try{await ensureSchema();let snapshot=await read(day);if(req.query.wait==='1'&&String(snapshot.revision)===req.query.since){await waitFor(day,req,res);if(res.destroyed)return;snapshot=await read(day);}res.json(snapshot);}catch(e){console.error('Rotation read:',e.code||e.message);if(!res.headersSent&&!res.destroyed)res.status(503).json({error:'Base de datos no disponible. Reintentá.'});}
  });
- router.post('/',async(req,res)=>{
+ router.post('/',rateLimit({windowMs:60000,limit:180,standardHeaders:'draft-8',legacyHeaders:false,message:{error:'Demasiados cambios. Se reintentará automáticamente.'}}),async(req,res)=>{
   let origin;try{origin=new URL(req.get('origin')||'');}catch{return res.status(403).json({error:'Origen inválido.'});}
-  if(origin.host!==req.get('host')||!['https:','http:'].includes(origin.protocol)||!req.is('application/json')||!req.session.csrfToken||req.get('x-csrf-token')!==req.session.csrfToken)return res.status(403).json({error:'Sesión de sincronización no válida.'});
+  if(origin.host!==req.get('host')||!['https:','http:'].includes(origin.protocol)||!req.is('application/json'))return res.status(403).json({error:'Solicitud de sincronización no válida.'});
   const {day,id,expected,action,seed}=req.body||{};
   if(!validDay(day)||typeof id!=='string'||!/^[a-zA-Z0-9_-]{12,80}$/.test(id)||!Number.isSafeInteger(expected)||expected<0||!action)return res.status(400).json({error:'Cambio inválido.'});
   try{

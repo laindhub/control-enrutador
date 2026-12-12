@@ -1,0 +1,85 @@
+'use strict';
+const PEOPLE=['Renzo','Thomas','Nahuel','Keren','Nicolás'];
+const ZONE='America/Argentina/Buenos_Aires';
+const START_DAY='2026-12-12';
+function dayKey(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-');}
+function fresh(day=dayKey()){const today=day===START_DAY;return {version:2,day,present:today?[0,1,2]:[0,1,2,3,4],manual:today,opening:today,step:0,lastPair:null,lastRoom:null,mealReverse:false,rooms:[{pair:today?[]:[0,1],n:0},{pair:today?[]:[2,3],n:0}],meal:null,counts:PEOPLE.map(()=>[0,0]),last:PEOPLE.map(()=>[0,0]),seq:0,history:[]};}
+function active(s){return s.present.filter(i=>i!==s.meal);}
+function reduced(s){return active(s).length<4;}
+function freeFor(s,room){return reduced(s)?active(s):active(s).filter(i=>!s.rooms[1-room].pair.includes(i));}
+function floaters(s){return active(s).filter(i=>!s.rooms.some(r=>r.pair.includes(i)));}
+function assertState(s){const ids=s.rooms.flatMap(r=>r.pair);if(s.rooms.some(r=>r.pair.length!==0&&r.pair.length!==2)||new Set(ids).size!==ids.length||ids.some(i=>!active(s).includes(i)))throw Error('Asignación inválida.');if(s.meal!==null&&!s.present.includes(s.meal))throw Error('Pausa inválida.');}
+function note(s,msg){s.history.unshift({at:new Date().toISOString(),msg});}
+function credit(s,i,role){s.counts[i][role]++;s.last[i][role]=++s.seq;}
+function suggestion(s,room){
+ const r=s.rooms[room],free=freeFor(s,room),available=floaters(s),candidates=[];
+ if(reduced(s)&&free.length>=2){
+ const last=s.lastPair;
+ if(last){
+  const [p,e]=last,available=free.filter(i=>i!==p&&i!==e);
+  const anchor=s.mealReverse?e:p;
+  if(free.includes(anchor)){
+   const other=available[0]??free.find(i=>i!==anchor);
+   return s.mealReverse?[anchor,other]:[other,anchor];
+  }
+  const remaining=free.find(i=>last.includes(i));
+  if(remaining!==undefined){const other=available[0]??free.find(i=>i!==remaining);return remaining===p?[other,remaining]:[remaining,other];}
+ }
+ if(s.opening&&free.includes(1)&&free.includes(0))return [1,0];
+ }
+ if(!s.manual&&r.n===0&&s.history.length===0&&r.pair.length===2)return r.pair.slice();
+ for(const p of free)for(const e of free){if(p===e)continue;if(r.pair.length===2&&available.length&&!available.includes(p)&&!available.includes(e))continue;
+ const total=i=>s.counts[i][0]+s.counts[i][1];
+ candidates.push({pair:[p,e],score:[s.counts[p][0]+s.counts[e][1],total(p)+total(e),Number(p===r.pair[0])+Number(e===r.pair[1]),s.last[p][0]+s.last[e][1],p,e]});}
+ candidates.sort((a,b)=>{for(let i=0;i<a.score.length;i++){const d=a.score[i]-b.score[i];if(d)return d;}return 0;});
+ return candidates[0]?.pair||[];
+}
+function nextRoom(s,room,pair=suggestion(s,room)){const free=freeFor(s,room);if(pair.length!==2||pair[0]===pair[1]||!pair.every(i=>free.includes(i)))throw Error('Elegí dos personas disponibles y distintas.');if(reduced(s)&&s.rooms[1-room].pair.length){s.rooms[1-room].pair=[];note(s,'Charla '+(2-room)+' liberada automáticamente al preparar Charla '+(room+1)+'.');}const r=s.rooms[room];r.pair=pair.slice();s.lastPair=pair.slice();s.lastRoom=room;r.n++;pair.forEach((i,role)=>credit(s,i,role));if(s.opening)s.step++;note(s,'Charla '+(room+1)+' · #'+r.n+': '+PEOPLE[pair[0]]+' presenta · '+PEOPLE[pair[1]]+' enruta');assertState(s);}
+function release(s,room){s.rooms[room].pair=[];note(s,'Charla '+(room+1)+' liberada.');}
+function coverOrRelease(s,i){const room=s.rooms.findIndex(r=>r.pair.includes(i));if(room<0)return '';const r=s.rooms[room],role=r.pair.indexOf(i),cover=floaters(s)[0];if(cover===undefined){r.pair=[];return ' Charla '+(room+1)+' liberada por falta de cobertura.';}r.pair[role]=cover;if(s.lastRoom===room)s.lastPair=r.pair.slice();return ' '+PEOPLE[cover]+' cubre '+(role===0?'presentación':'enrutamiento')+' de Charla '+(room+1)+'.';}
+function presence(s,i,on){if(on){if(!s.present.includes(i))s.present.push(i);s.present.sort((a,b)=>a-b);if(s.present.length>3)s.opening=false;note(s,PEOPLE[i]+' llegó al salón.');}else{ s.present=s.present.filter(x=>x!==i);if(s.meal===i){s.meal=null;s.mealReverse=false;}note(s,PEOPLE[i]+' salió del salón.'+coverOrRelease(s,i));}assertState(s);}
+function startMeal(s,i){if(s.meal!==null)throw Error('Ya hay una persona comiendo.');if(!active(s).includes(i))throw Error('Seleccioná una persona presente.');s.mealReverse=s.rooms.some(r=>r.pair[1]===i)||s.lastPair?.[1]===i;s.meal=i;const msg=PEOPLE[i]+' salió a comer.'+coverOrRelease(s,i)+(s.mealReverse?' Rotación inversa durante la pausa si quedan menos de cuatro activos.':'');note(s,msg);assertState(s);return msg;}
+function endMeal(s){if(s.meal===null)throw Error('No hay pausa activa.');const name=PEOPLE[s.meal];s.meal=null;s.mealReverse=false;const msg=name+' volvió al salón y queda disponible.';note(s,msg);assertState(s);return msg;}
+function preset(s){s.present=[0,1,2];s.meal=null;s.rooms.forEach(r=>r.pair=[]);s.manual=true;s.opening=true;s.step=0;s.lastPair=null;s.lastRoom=null;s.mealReverse=false;note(s,'Inicio manual: Thomas, Renzo y Nahuel presentes.');assertState(s);}
+
+// Migrate existing browser data without losing the day's assignment history.
+function migrate(s){
+ if(s.version===1)Object.assign(s,{version:2,present:[0,1,2,3,4],manual:false,opening:false,step:0});
+ if(!Object.hasOwn(s,'lastPair')){
+  const p=PEOPLE.map((_,i)=>i).sort((a,b)=>s.last[b][0]-s.last[a][0])[0];
+  const e=PEOPLE.map((_,i)=>i).sort((a,b)=>s.last[b][1]-s.last[a][1])[0];
+  s.lastPair=s.seq>0&&p!==e?[p,e]:null;
+  s.lastRoom=s.lastPair?s.rooms.findIndex(r=>r.pair.join(',')===s.lastPair.join(',')):null;
+  if(s.lastRoom===-1)s.lastRoom=null;
+ }
+ s.mealReverse=Boolean(s.mealReverse);
+ validate(s);return s;
+}
+function validate(s){
+ const validId=i=>Number.isInteger(i)&&i>=0&&i<5;
+ const count=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000;
+ const matrix=a=>Array.isArray(a)&&a.length===5&&a.every(row=>Array.isArray(row)&&row.length===2&&row.every(count));
+ if(!s||s.version!==2||!/^\d{4}-\d{2}-\d{2}$/.test(s.day)||!Array.isArray(s.present)||s.present.length>5||!s.present.every(validId)||new Set(s.present).size!==s.present.length||!Array.isArray(s.rooms)||s.rooms.length!==2||!s.rooms.every(r=>r&&Array.isArray(r.pair)&&r.pair.every(validId)&&count(r.n))||!matrix(s.counts)||!matrix(s.last)||!count(s.seq)||!count(s.step)||typeof s.manual!=='boolean'||typeof s.opening!=='boolean'||typeof s.mealReverse!=='boolean'||!(s.meal===null||validId(s.meal))||!(s.lastRoom===null||s.lastRoom===0||s.lastRoom===1)||!(s.lastPair===null||(Array.isArray(s.lastPair)&&s.lastPair.length===2&&s.lastPair.every(validId)&&s.lastPair[0]!==s.lastPair[1]))||!Array.isArray(s.history)||s.history.length>3000||!s.history.every(e=>e&&typeof e.msg==='string'&&e.msg.length<=350&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))))throw Error('Estado de rotación inválido.');
+ assertState(s);return s;
+}
+function apply(s,a){
+ if(!a||typeof a!=='object')throw Error('Acción inválida.');
+ const room=a.room,person=a.person;
+ const isRoom=room===0||room===1;
+ const isPerson=Number.isInteger(person)&&person>=0&&person<5;
+ let msg;
+ switch(a.type){
+ case 'new':if(!isRoom)throw Error('Charla inválida.');nextRoom(s,room,a.pair===null||a.pair===undefined?undefined:a.pair);msg='Charla '+(room+1)+' preparada.';break;
+ case 'release':if(!isRoom)throw Error('Charla inválida.');release(s,room);break;
+ case 'presence':if(!isPerson||typeof a.on!=='boolean')throw Error('Persona inválida.');if(s.present.includes(person)!==a.on)presence(s,person,a.on);break;
+ case 'manual':if(typeof a.on!=='boolean')throw Error('Modo inválido.');s.manual=a.on;break;
+ case 'preset':preset(s);break;
+ case 'both':if(reduced(s))throw Error('No hay cuatro personas disponibles.');nextRoom(s,0);nextRoom(s,1);break;
+ case 'meal':if(!isPerson)throw Error('Persona inválida.');msg=startMeal(s,person);break;
+ case 'back':msg=endMeal(s);break;
+ case 'reset':Object.assign(s,fresh(s.day));break;
+ default:throw Error('Acción desconocida.');
+ }
+ validate(s);return msg||'Equipos actualizados.';
+}
+export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,migrate,validate,apply};

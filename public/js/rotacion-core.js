@@ -83,6 +83,61 @@ function nextRoom(s,room,pair=suggestion(s,room)){
  note(s,'Charla '+(room+1)+' · #'+r.n+': '+PEOPLE[pair[0]]+' presenta · '+PEOPLE[pair[1]]+' enruta');
  assertState(s);
 }
+// A handoff changes the current assignment, not the talk's identity or launch order.
+function activeEditPairs(s,room){
+ const r=s.rooms[room],other=s.rooms[1-room].pair;
+ if(r.pair.length!==2)return [];
+ const free=active(s),pairs=[];
+ for(const p of free)for(const e of free){
+  if(p===e)continue;
+  const pair=[p,e],shared=pair.filter(i=>other.includes(i));
+  if(shared.length>1||shared.some(i=>pair.indexOf(i)===other.indexOf(i)))continue;
+  if(!reduced(s)&&shared.some(i=>r.pair[pair.indexOf(i)]!==i))continue;
+  pairs.push(pair);
+ }
+ return pairs;
+}
+function creditedRole(s,room,n,role){
+ for(let index=0;index<s.history.length;index++){
+  const event=s.history[index];
+  if(/^(Inicio de hoy|Inicio manual):/.test(event.msg))break;
+  const edit=event.activeEdit;
+  if(edit?.room===room&&edit.n===n&&Array.isArray(edit.credits)){
+   const item=edit.credits.find(x=>x.role===role);
+   if(item&&PEOPLE[item.person]!==undefined)return {person:item.person,index};
+  }
+  const launch=new RegExp('^Charla '+(room+1)+' · #'+n+': (.+) presenta · (.+) enruta$').exec(event.msg);
+  if(launch){const person=PEOPLE.indexOf(launch[role+1]);if(person>=0)return {person,index};}
+ }
+ return null;
+}
+function editActive(s,room,pair,expected){
+ const r=s.rooms[room];
+ if(!expected||expected.n!==r.n||!Array.isArray(expected.pair)||expected.pair.join(',')!==r.pair.join(','))throw Error('La charla activa cambió. Volvé a abrir la edición.');
+ if(!Array.isArray(pair)||pair.length!==2||!activeEditPairs(s,room).some(p=>p[0]===pair[0]&&p[1]===pair[1]))throw Error('Elegí un equipo disponible, sin conflictos con la otra charla.');
+ const previous=r.pair.slice(),changes=[],credits=[];
+ for(let role=0;role<2;role++){
+  if(previous[role]===pair[role])continue;
+  changes.push((role===0?'Presentación':'Enrutamiento')+': '+PEOPLE[previous[role]]+' → '+PEOPLE[pair[role]]);
+  const old=creditedRole(s,room,r.n,role);
+  if(old&&old.person!==pair[role]){
+   if(s.counts[old.person][role]<1)throw Error('No se encontró el crédito original de la charla.');
+   const boundary=s.history.findIndex(e=>/^(Inicio de hoy|Inicio manual):/.test(e.msg)||PEOPLE.some(name=>e.msg===name+' llegó al salón.'||e.msg.startsWith(name+' salió del salón.')));
+   const wasBefore=boundary>=0?old.index>boundary:s.balanceSince!==null&&Date.parse(s.history[old.index].at)<Date.parse(s.balanceSince);
+   s.counts[old.person][role]--;
+   if((wasBefore&&s.balanceBase[old.person][role]>0)||s.balanceBase[old.person][role]>s.counts[old.person][role])s.balanceBase[old.person][role]--;
+   credit(s,pair[role],role);
+   credits.push({role,person:pair[role]});
+  }
+ }
+ if(!changes.length)return 'El equipo actual no cambió.';
+ r.pair=pair.slice();
+ if(lastTalk(s)?.room===room){s.lastPair=pair.slice();s.lastRoom=room;}
+ note(s,'Charla '+(room+1)+' · #'+r.n+' · Relevo: '+changes.join(' · '));
+ s.history[0].activeEdit={room,n:r.n,credits};
+ assertState(s);
+ return 'Equipo actual de Charla '+(room+1)+' actualizado.';
+}
 function release(s,room){s.rooms[room].pair=[];note(s,'Charla '+(room+1)+' liberada.');}
 function coverOrRelease(s,i){
  const last=lastTalk(s),order=last?[last.room,1-last.room]:[0,1],messages=[];
@@ -146,6 +201,7 @@ function apply(s,a){
  let msg;
  switch(a.type){
  case 'new':if(!isRoom)throw Error('Charla inválida.');nextRoom(s,room,a.pair===null||a.pair===undefined?undefined:a.pair);msg='Charla '+(room+1)+' preparada.';break;
+ case 'editActive':if(!isRoom)throw Error('Charla inválida.');msg=editActive(s,room,a.pair,a.expected);break;
  case 'release':if(!isRoom)throw Error('Charla inválida.');release(s,room);break;
  case 'presence':if(!isPerson||typeof a.on!=='boolean')throw Error('Persona inválida.');if(s.present.includes(person)!==a.on)presence(s,person,a.on);break;
  case 'manual':if(typeof a.on!=='boolean')throw Error('Modo inválido.');s.manual=a.on;break;
@@ -158,4 +214,4 @@ function apply(s,a){
  }
  validate(s);return msg||'Equipos actualizados.';
 }
-export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,historyTalks,balanceCounts,migrate,validate,apply};
+export {PEOPLE,ZONE,START_DAY,dayKey,fresh,active,reduced,freeFor,floaters,suggestion,nextRoomIndex,canStart,historyTalks,balanceCounts,activeEditPairs,migrate,validate,apply};

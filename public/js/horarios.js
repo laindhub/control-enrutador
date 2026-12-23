@@ -202,7 +202,7 @@ function suggest(extra=[]){
  for(const w of weeks){
   if(rules.saturday&&saturdayOff(w).length)return abort('No se permiten francos los sábados.');
   const tooMany=names.find(n=>offCount(n,w)>2);if(rules.weekly&&tooMany)return abort(tooMany+' tendría más de 2 francos en la semana del '+fmt(w,{day:'numeric',month:'short'})+'.');
-  const overloaded=weekDays(w).find(d=>offDay(d)>Math.max(0,names.length-3));if(rules.coverage&&overloaded)return abort('Hay más de dos francos solicitados para el '+fmt(overloaded,{weekday:'long',day:'numeric',month:'short'})+'.');
+  const overloaded=weekDays(w).find(d=>offDay(d)>Math.max(0,names.length-3));if(rules.coverage&&overloaded)return abort('Hay más de '+Math.max(0,names.length-3)+' francos solicitados para el '+fmt(overloaded,{weekday:'long',day:'numeric',month:'short'})+'.');
  }
 
  const missing=rules.sunday?names.filter(n=>!sundayCount(n,month)):[];

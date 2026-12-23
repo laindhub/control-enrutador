@@ -85,8 +85,8 @@ function changeShift(n,d,v){
  if(isLocked(monday(d))){status('Desbloqueá la semana antes de editarla.',true);return false}
  if(rules.saturday&&v==='F'&&isSaturday(d)){status('Los sábados todos deben trabajar. Elegí un turno de 10–19 o 11–20.',true);return false}
  if(rules.weekly&&v==='F'&&get(n,d)!=='F'&&offCount(n,monday(d))>=2){status(n+' ya tiene sus 2 francos semanales.',true);return false}
- if(rules.coverage&&v==='F'&&get(n,d)!=='F'&&offDay(d)>=Math.max(0,names.length-3)){status('Ya hay 2 francos ese día. Desactivá la regla de cobertura para permitir otro.',true);return false}
- set(n,d,v);requests=requests.filter(r=>r.person!==n||r.date!==d||r.shift===v||(r.shift==='W'&&['10-19','11-20'].includes(v)));save();render();status(offDay(d)>Math.max(0,names.length-3)?'Atención: cobertura inferior a 3 personas el '+fmt(d,{weekday:'long',day:'numeric'})+'.':'Horario actualizado.',offDay(d)>2);return true;
+ if(rules.coverage&&v==='F'&&get(n,d)!=='F'&&offDay(d)>=Math.max(0,names.length-3)){status('Se alcanzó el límite diario para mantener al menos 3 personas trabajando. Desactivá la regla de cobertura para permitir otro franco.',true);return false}
+ set(n,d,v);requests=requests.filter(r=>r.person!==n||r.date!==d||r.shift===v||(r.shift==='W'&&['10-19','11-20'].includes(v)));save();render();status(offDay(d)>Math.max(0,names.length-3)?'Atención: cobertura inferior a 3 personas el '+fmt(d,{weekday:'long',day:'numeric'})+'.':'Horario actualizado.',offDay(d)>Math.max(0,names.length-3));return true;
 }
 function openEditor(n,d,trigger){
  if(isLocked(monday(d)))return;
@@ -96,7 +96,7 @@ function openEditor(n,d,trigger){
  const b=el('button',v?labels[v]:'Sin asignar',classes[v]);b.type='button';b.setAttribute('aria-pressed',String(get(n,d)===v));
  if(rules.saturday&&v==='F'&&isSaturday(d)){b.disabled=true;b.textContent='Franco · no disponible los sábados'}
  else if(rules.weekly&&v==='F'&&get(n,d)!=='F'&&offCount(n,monday(d))>=2){b.disabled=true;b.textContent='Franco · 2 de 2 asignados'}
- else if(rules.coverage&&v==='F'&&get(n,d)!=='F'&&offDay(d)>=2){b.disabled=true;b.textContent='Franco · cobertura mínima'}
+ else if(rules.coverage&&v==='F'&&get(n,d)!=='F'&&offDay(d)>=Math.max(0,names.length-3)){b.disabled=true;b.textContent='Franco · mínimo 3 trabajando'}
  b.addEventListener('click',()=>{if(changeShift(n,d,v)){dialog.close();const replacement=$('mobileSchedule').querySelector('[data-cell="'+n+'-'+d+'"]');if(replacement)replacement.focus()}});return b
  }));
  dialog.showModal();
@@ -136,7 +136,7 @@ function render(){
  const body=table.createTBody();
  for(const n of roster(week)){const r=body.insertRow();r.append(el('td',n,'name'));
  for(const d of ds){const td=el('td');const sel=el('select',undefined,'shift '+classes[get(n,d)]);sel.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'}));
- for(const v of (isHistorical(week)?['','10-19','10-20','11-20','F']:values)){const o=el('option',v?labels[v]:'—');o.value=v;if(!isHistorical(week)&&v==='F'&&get(n,d)!=='F'&&((rules.saturday&&isSaturday(d))||(rules.weekly&&offCount(n,week)>=2)||(rules.coverage&&offDay(d)>=2)))o.disabled=true;sel.append(o)}sel.value=get(n,d);sel.disabled=isLocked(week);
+ for(const v of (isHistorical(week)?['','10-19','10-20','11-20','F']:values)){const o=el('option',v?labels[v]:'—');o.value=v;if(!isHistorical(week)&&v==='F'&&get(n,d)!=='F'&&((rules.saturday&&isSaturday(d))||(rules.weekly&&offCount(n,week)>=2)||(rules.coverage&&offDay(d)>=Math.max(0,names.length-3))))o.disabled=true;sel.append(o)}sel.value=get(n,d);sel.disabled=isLocked(week);
  sel.addEventListener('change',()=>{if(!changeShift(n,d,sel.value))sel.value=get(n,d)});
  td.append(sel);r.append(td)}
  r.append(el('td',isHistorical(week)?(n==='Renzo'?'—':String(offCount(n,week))):offCount(n,week)+(rules.weekly?' / 2':''),'count '+(isHistorical(week)||offCount(n,week)===2?'done':'pending')))}
@@ -202,7 +202,7 @@ function suggest(extra=[]){
  for(const w of weeks){
   if(rules.saturday&&saturdayOff(w).length)return abort('No se permiten francos los sábados.');
   const tooMany=names.find(n=>offCount(n,w)>2);if(rules.weekly&&tooMany)return abort(tooMany+' tendría más de 2 francos en la semana del '+fmt(w,{day:'numeric',month:'short'})+'.');
-  const overloaded=weekDays(w).find(d=>offDay(d)>2);if(rules.coverage&&overloaded)return abort('Hay más de dos francos solicitados para el '+fmt(overloaded,{weekday:'long',day:'numeric',month:'short'})+'.');
+  const overloaded=weekDays(w).find(d=>offDay(d)>Math.max(0,names.length-3));if(rules.coverage&&overloaded)return abort('Hay más de dos francos solicitados para el '+fmt(overloaded,{weekday:'long',day:'numeric',month:'short'})+'.');
  }
 
  const missing=rules.sunday?names.filter(n=>!sundayCount(n,month)):[];
@@ -223,7 +223,7 @@ function suggest(extra=[]){
   function augment(){while(true){const prev=Array(N).fill(null),q=[S];prev[S]=[-1,-1];for(let i=0;i<q.length&&!prev[T];i++){const u=q[i];g[u].forEach((e,k)=>{if(e.cap>0&&!prev[e.to]){prev[e.to]=[u,k];q.push(e.to)}})}if(!prev[T])break;for(let v=T;v!==S;){const [u,k]=prev[v],e=g[u][k];e.cap--;g[v][e.rev].cap++;v=u}flow++}}
   // First allocate at least one remaining day per person where possible, then fill the target.
   augment();personEdges.forEach((e,i)=>e.cap+=Math.max(0,needs[i]-1));augment();
-  if(!rules.coverage&&flow<needs.reduce((a,b)=>a+b,0)){ds.forEach((d,j)=>{if(!rules.saturday||!isSaturday(d))edge(5+j,T,Math.max(0,names.length-Math.max(2,offDay(d))))});augment()}
+  if(!rules.coverage&&flow<needs.reduce((a,b)=>a+b,0)){ds.forEach((d,j)=>{if(!rules.saturday||!isSaturday(d))edge(dayStart+j,T,Math.max(0,names.length-Math.max(2,offDay(d))))});augment()}
   if(rules.weekly&&flow!==needs.reduce((a,b)=>a+b,0))return false;
   for(const {n,d,e} of refs)if(e.cap===0)set(n,d,'F');
   return true;

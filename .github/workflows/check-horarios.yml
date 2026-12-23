@@ -1,0 +1,21 @@
+name: Check horarios
+on:
+  push:
+    paths:
+      - 'public/js/horarios.js'
+      - 'src/routes/horarios-ai.js'
+      - 'views/horarios.ejs'
+      - '.github/workflows/check-horarios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check public/js/horarios.js
+      - run: node --check src/routes/horarios-ai.js

@@ -117,7 +117,7 @@ function render(){
  td.append(sel);r.append(td)}
  r.append(el('td',isHistorical(week)?(n==='Renzo'?'—':String(offCount(n,week))):offCount(n,week)+' / 2','count '+(isHistorical(week)||offCount(n,week)===2?'done':'pending')))}
  const r=body.insertRow();r.className='daily';r.append(el('td','Cobertura'));
- for(const d of ds){const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=names.every(n=>get(n,d));const td=el('td',assigned+' / '+(isHistorical(week)?roster(week).length-1:names.length),complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
+ for(const d of ds){const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const complete=roster(week).every(n=>get(n,d));const td=el('td',assigned+' / '+(isHistorical(week)?roster(week).length-1:names.length),complete&&assigned<3?'low':'');td.title=assigned+' personas con turno asignado';r.append(td)}r.append(el('td',''));
  renderMobile(ds);
  $('summary').replaceChildren(...names.map(n=>{const x=el('div',undefined,'person');x.append(el('b',n));const count=sundayCount(n,month);x.append(el('span',count?count+' domingo'+(count===1?'':'s')+' libre'+(count===1?'':'s'):'Sin domingo libre',count?'yes':'no'));return x}));
 }

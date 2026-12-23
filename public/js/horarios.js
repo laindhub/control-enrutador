@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-const names=['Nahuel','Nicolas','Thomas','Keren','Renzo'];
+const names=['Nahuel','Nicolas','Thomas','Keren','Renzo','Mathias'];
 // Official historical schedule, immutable and independent of localStorage.
 const historicalWeek='2026-11-30';
 const historicalRows=Object.freeze({
@@ -86,12 +86,12 @@ function renderMobile(ds){
  ds.forEach((d,i)=>{const cell=el('div',undefined,'mobile-day'+(i===6?' sunday':'')),day=el('span',days[i],'mobile-day-label');day.append(el('strong',fmt(d,{day:'numeric'})));const v=get(n,d),b=el('button',compactLabels[v],'mobile-shift '+classes[v]);b.type='button';b.disabled=isLocked(week);b.dataset.cell=n+'-'+d;b.setAttribute('aria-label',n+' · '+fmt(d,{weekday:'long',day:'numeric',month:'long'})+' · '+(v?labels[v]:'Sin asignar'));b.addEventListener('click',()=>openEditor(n,d,b));cell.append(day,b);grid.append(cell)});
  card.append(grid);root.append(card)}
  const coverage=el('div',undefined,'mobile-coverage'),grid=el('div',undefined,'mobile-days');coverage.append(el('strong','Cobertura diaria · personas asignadas'));
- ds.forEach((d,i)=>{const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(names.every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/'+(isHistorical(week)?roster(week).length-1:names.length)));grid.append(cell)});coverage.append(grid);root.append(coverage);
+ ds.forEach((d,i)=>{const assigned=roster(week).filter(n=>get(n,d)&&get(n,d)!=='F').length;const cell=el('div',undefined,'mobile-day'+(roster(week).every(n=>get(n,d))&&assigned<3?' low':''));cell.append(el('div',days[i]),el('div',assigned+'/'+(isHistorical(week)?roster(week).length-1:names.length)));grid.append(cell)});coverage.append(grid);root.append(coverage);
  const missing=names.filter(n=>offCount(n,week)!==2),empty=names.reduce((a,n)=>a+ds.filter(d=>!get(n,d)).length,0),rule=$('ruleStatus');
  rule.className='rule-status '+(missing.length||empty?'invalid':'valid');
  if(isHistorical(week)){rule.className='rule-status';rule.textContent='Grilla histórica oficial · excepción a las reglas actuales. Renzo ingresa el 7 de diciembre.';return}
  if(saturdayOff(week).length){rule.className='rule-status invalid';rule.textContent='Sábado obligatorio: corregí los francos de '+saturdayOff(week).join(', ')+'.'+(isLocked(week)?' Desbloqueá la semana primero.':'');return}
- rule.textContent=missing.length?'Francos pendientes: '+missing.map(n=>n+' ('+offCount(n,week)+'/2)').join(', ')+'.':empty?'Los 5 tienen 2 francos. Faltan '+empty+' turnos por asignar.':'Semana completa · 2 francos para cada integrante.';
+ rule.textContent=missing.length?'Francos pendientes: '+missing.map(n=>n+' ('+offCount(n,week)+'/2)').join(', ')+'.':empty?'Los '+names.length+' tienen 2 francos. Faltan '+empty+' turnos por asignar.':'Semana completa · 2 francos para cada integrante.';
 }
 function render(){
  $('month').value=month;
@@ -189,13 +189,13 @@ function suggest(extra=[]){
   const ds=weekDays(w),needs=names.map(n=>Math.min(2-offCount(n,w),ds.filter(d=>!isSaturday(d)&&!get(n,d)).length));
   if(needs.some(x=>x<0)||saturdayOff(w).length)return false;
   // Bipartite max flow: source -> people -> available dates -> sink.
-  const N=14,S=12,T=13,g=Array.from({length:N},()=>[]);
+  const dayStart=names.length,S=dayStart+7,T=S+1,N=T+1,g=Array.from({length:N},()=>[]);
   function edge(u,v,c){const f={to:v,cap:c,rev:g[v].length},r={to:u,cap:0,rev:g[u].length};g[u].push(f);g[v].push(r);return f}
   const refs=[];
   names.forEach((n,i)=>{edge(S,i,needs[i]);const order=ds.map((d,j)=>({d,j})).sort((a,b)=>offDay(a.d)-offDay(b.d)||Number(previous[n]?.[b.d]==='F')-Number(previous[n]?.[a.d]==='F')||((a.j+i)%7)-((b.j+i)%7));
-   for(const {d,j} of order)if(!isSaturday(d)&&!get(n,d)){refs.push({n,d,e:edge(i,5+j,1)})}
+   for(const {d,j} of order)if(!isSaturday(d)&&!get(n,d)){refs.push({n,d,e:edge(i,dayStart+j,1)})}
   });
-  ds.forEach((d,j)=>edge(5+j,T,isSaturday(d)?0:Math.max(0,2-offDay(d))));
+  ds.forEach((d,j)=>edge(dayStart+j,T,isSaturday(d)?0:Math.max(0,2-offDay(d))));
   let flow=0;
   while(true){const prev=Array(N).fill(null),q=[S];prev[S]=[-1,-1];for(let i=0;i<q.length&&!prev[T];i++){const u=q[i];g[u].forEach((e,k)=>{if(e.cap>0&&!prev[e.to]){prev[e.to]=[u,k];q.push(e.to)}})}if(!prev[T])break;for(let v=T;v!==S;){const [u,k]=prev[v],e=g[u][k];e.cap--;g[v][e.rev].cap++;v=u}flow++}
   if(flow!==needs.reduce((a,b)=>a+b,0))return false;

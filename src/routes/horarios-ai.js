@@ -2,7 +2,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { config } from '../config.js';
 
-const PEOPLE=['Nahuel','Nicolas','Thomas','Keren','Renzo'];
+const PEOPLE=['Nahuel','Nicolas','Thomas','Keren','Renzo','Mathias'];
 const SHIFTS=['F','10-19','11-20','W'];
 const DAY=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const date=s=>new Date(s+'T12:00:00Z');
